@@ -109,7 +109,7 @@ into `ports/k10/components/` (not committed):
 ```
 . ~/.espressif/<your idf>/esp-idf/export.sh    # or wherever your ESP-IDF lives
 cd ports/k10
-./fetch_components.sh
+./fetch_components.sh        # camera driver and ESP-SR (about 150 MB)
 idf.py set-target esp32s3
 idf.py build flash monitor
 ```
@@ -121,10 +121,22 @@ The launcher lists them; press A to move, hold A to open, hold A again to come h
 | App | What it does | Keys | Shell |
 | --- | --- | --- | --- |
 | camera | live view from the GC2145, 240x240 crop, FPS shown | A freeze, B flip | `cam`, `cam flip`, `cam mirror`, `cam swap` (if colours look wrong), `cam exposure <0-255>` |
-| listen | voice step 1: mic level meter; loud sounds (a clap) become keyword events and flash the LEDs | A reset counts, B trigger level (-10 to -50 dB) | `mic`, `mic threshold <dB>` |
+| listen | mic level meter; loud sounds (a clap) become keyword events and flash the LEDs | A reset counts, B trigger level (-10 to -50 dB) | `mic`, `mic threshold <dB>` |
+| voice | offline voice control: say "Computer", then a command (list below) | A listen now (skip the wake word), B voice on/off | `voice`, `voice commands`, `voice on\|off`, `voice listen` |
 | wifi | network status and scan | A scan, B status | `wifi scan`, `wifi join <name> [password]`, `wifi off`, `telnet on\|off` |
 | sysinfo | diagnostics: board, clock, loop health | press to refresh | `stats` |
 | ledlab | diagnostics: LED and button check | press: next pattern | `led` |
+
+Voice control runs in the background in every app, entirely on the K10
+(Espressif's ESP-SR: WakeNet9 "Computer" wake word, MultiNet7 English
+commands; no network). Say "Computer", wait for the magenta LED, then say
+one of: "go home", "open camera", "open sound meter", "open network",
+"system info", "open light lab", "lights on", "lights off", "show
+commands". Results also reach the app in front as `DECK_EV_KEYWORD`
+events (source 1; arg 0 = wake word, otherwise the command number), so an
+app can add its own reactions. The command list is in
+`ports/k10/main/k10_voice.c`: add a line, rebuild, and MultiNet7 learns
+the new phrase from its spelling.
 
 The Wi-Fi commands work from any app. `wifi join "My Network" password`
 saves the network in the K10's flash and rejoins it at every boot.
@@ -153,7 +165,7 @@ home, then `stats`.
 1. ThreadX plus the 240x240 LCD and touch through LVGL: a real launcher screen.
 2. Ethernet (NetX Duo): the shell over TCP.
 3. microSD (FileX): settings and logs.
-4. K10: offline voice commands (ESP-SR wake word and commands) as keyword events, and "what is this" on camera frames.
+4. K10: "what is this" on camera frames, and spoken replies through the speaker.
 5. Port to the STM32N6570-DK: add `ports/n6570_dk/` and the camera and NPU services.
 6. Security co-processor role on the H573: key storage and signed updates.
 
@@ -163,7 +175,10 @@ DeckOS code in `core/`, `apps/`, `ports/host/`, `ports/k10/` (except the
 font), `tests/` and `tools/` is the project's own. `ports/k10/main/font8x8_basic.h`
 is Daniel Hepper's public-domain 8x8 font. The ES7243E microphone init
 sequence and camera tuning come from the MIT-licensed k10-lua firmware.
-`ports/k10/components/` (Espressif's esp32-camera and esp_jpeg, Apache-2.0) is fetched, not committed. Files copied from ST's STM32CubeH5 example
+`ports/k10/components/` (Espressif's esp32-camera, esp_jpeg and esp-dsp,
+Apache-2.0, and esp-sr, under the Espressif MIT licence, for use on Espressif
+chips) is fetched, not committed. The prebuilt K10 image includes the
+ESP-SR libraries and models. Files copied from ST's STM32CubeH5 example
 (`ports/h573i_dk/Inc/stm32h5xx_hal_conf.h`, `stm32h573i_discovery_conf.h`,
 `Src/system_stm32h5xx.c`, `Startup/`, the linker script) keep ST's licence
 headers. `third_party/` is fetched, not committed.

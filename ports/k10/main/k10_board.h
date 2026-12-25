@@ -60,6 +60,17 @@
 #define K10_AUD_DOUT 45
 #define K10_AUD_DIN 39
 #define K10_ES7243E_ADDR 0x11
+#define K10_AUDIO_RATE 16000 /* what the speech models expect */
+
+/* k10_audio.c: shared microphone stream. The sink runs on the audio task
+ * with interleaved stereo frames (left = microphone). */
+typedef void (*k10_audio_sink_t)(const int16_t *stereo, size_t frames);
+bool k10_audio_start(void);
+int k10_audio_level_db10(void); /* dBFS x10 of the last 20 ms */
+void k10_audio_set_sink(k10_audio_sink_t fn);
+
+/* k10_voice.c: speech recogniser, drained from the main loop */
+void k10_voice_poll(void);
 
 /* app_wifi.c: the telnet side of the console */
 void k10_net_poll(void);

@@ -10,6 +10,7 @@
 #include "esp_private/esp_clk.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -110,6 +111,7 @@ void deck_port_poll(void)
 
     k10_screen_refresh();
     k10_net_poll();
+    k10_voice_poll();
 
     if (now - last_poll < KEY_POLL_MS) {
         return; /* keys sit behind I2C: poll at 100 Hz, not every loop */
@@ -141,6 +143,13 @@ void app_main(void)
 {
     usb_serial_jtag_driver_config_t ucfg = {.rx_buffer_size = 256, .tx_buffer_size = 1024};
     usb_ok = usb_serial_jtag_driver_install(&ucfg) == ESP_OK;
+
+    /* settings (Wi-Fi network, telnet, voice) live in NVS */
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        nvs_flash_erase();
+        nvs_flash_init();
+    }
 
     k10_io_init();
     k10_screen_init();

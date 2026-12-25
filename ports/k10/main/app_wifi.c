@@ -58,12 +58,7 @@ static bool wifi_start(void)
     if (wifi_up) {
         return true;
     }
-    esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        nvs_flash_erase();
-        err = nvs_flash_init();
-    }
-    if (err != ESP_OK || esp_netif_init() != ESP_OK) {
+    if (esp_netif_init() != ESP_OK) { /* NVS is set up in app_main */
         return false;
     }
     esp_event_loop_create_default();
