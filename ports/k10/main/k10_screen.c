@@ -192,9 +192,75 @@ static void draw_row(int r)
     xSemaphoreTake(xfer_done, pdMS_TO_TICKS(100));
 }
 
-void k10_screen_refresh(void)
+static bool claimed;
+
+void k10_screen_claim(bool on)
+{
+    claimed = on;
+    if (!on) {
+        for (int r = 0; r < ROWS; r++) {
+            dirty[r] = true;
+        }
+        last_refresh = 0;
+    }
+}
+
+bool k10_screen_claimed(void) { return claimed; }
+
+void k10_lcd_blit(int x, int y, int w, int h, const uint16_t *px)
+{
+    if (panel == NULL || w <= 0 || h <= 0) {
+        return;
+    }
+    esp_lcd_panel_draw_bitmap(panel, x, y, x + w, y + h, px);
+    xSemaphoreTake(xfer_done, pdMS_TO_TICKS(200));
+}
+
+void k10_lcd_fill(int x, int y, int w, int h, uint16_t color)
 {
     if (panel == NULL) {
+        return;
+    }
+    const uint16_t c = swap16(color);
+    for (int i = 0; i < K10_LCD_W * 16; i++) {
+        rowbuf[i] = c;
+    }
+    while (h > 0) { /* in bands that fit rowbuf */
+        int band = h < 16 ? h : 16;
+        int rows_px = (w * band <= K10_LCD_W * 16) ? band : (K10_LCD_W * 16) / w;
+        k10_lcd_blit(x, y, w, rows_px, rowbuf);
+        y += rows_px;
+        h -= rows_px;
+    }
+}
+
+void k10_lcd_text(int x, int y, const char *str, uint16_t fg_rgb, uint16_t bg_rgb)
+{
+    if (panel == NULL) {
+        return;
+    }
+    const uint16_t fg = swap16(fg_rgb), bg = swap16(bg_rgb);
+    int n = (int)strlen(str);
+    if (x + n * 8 > K10_LCD_W) {
+        n = (K10_LCD_W - x) / 8;
+    }
+    if (n <= 0) {
+        return;
+    }
+    for (int py = 0; py < 16; py++) {
+        for (int i = 0; i < n; i++) {
+            unsigned char bits = font8x8_basic[(unsigned char)str[i] & 0x7f][py / 2];
+            for (int px = 0; px < 8; px++) {
+                rowbuf[py * n * 8 + i * 8 + px] = (bits >> px) & 1u ? fg : bg;
+            }
+        }
+    }
+    k10_lcd_blit(x, y, n * 8, 16, rowbuf);
+}
+
+void k10_screen_refresh(void)
+{
+    if (panel == NULL || claimed) {
         return;
     }
     int64_t now = esp_timer_get_time();

@@ -121,6 +121,25 @@ static const deck_cmd_t commands[] = {
     {"reboot", "restart the board", cmd_reboot},
 };
 
+typedef struct {
+    const deck_cmd_t *cmds;
+    size_t count;
+} cmd_table_t;
+
+static cmd_table_t extra[DECK_SHELL_MAX_EXTRA];
+static size_t extra_count;
+
+int deck_shell_register(const deck_cmd_t *cmds, size_t count)
+{
+    if (extra_count >= DECK_SHELL_MAX_EXTRA) {
+        return -1;
+    }
+    extra[extra_count].cmds = cmds;
+    extra[extra_count].count = count;
+    extra_count++;
+    return 0;
+}
+
 static void cmd_help(int argc, char **argv)
 {
     (void)argc;
@@ -128,10 +147,16 @@ static void cmd_help(int argc, char **argv)
     for (size_t i = 0; i < sizeof commands / sizeof commands[0]; i++) {
         deck_printf(" %-8s %s\r\n", commands[i].name, commands[i].help);
     }
+    for (size_t t = 0; t < extra_count; t++) {
+        for (size_t i = 0; i < extra[t].count; i++) {
+            deck_printf(" %-8s %s\r\n", extra[t].cmds[i].name, extra[t].cmds[i].help);
+        }
+    }
 }
 
 /* -------------------------------------------------------------- parsing */
 
+/* Splits on spaces and tabs; "double quotes" group words (for Wi-Fi names). */
 int deck_shell_split(char *s, char **argv, int max)
 {
     int argc = 0;
@@ -141,6 +166,16 @@ int deck_shell_split(char *s, char **argv, int max)
         }
         if (*s == '\0') {
             break;
+        }
+        if (*s == '"') {
+            argv[argc++] = ++s;
+            while (*s != '\0' && *s != '"') {
+                s++;
+            }
+            if (*s == '"') {
+                *s++ = '\0';
+            }
+            continue;
         }
         argv[argc++] = s;
         while (*s != '\0' && *s != ' ' && *s != '\t') {
@@ -161,6 +196,14 @@ void deck_shell_exec(char *cmdline)
         if (strcmp(argv[0], commands[i].name) == 0) {
             commands[i].run(argc, argv);
             return;
+        }
+    }
+    for (size_t t = 0; t < extra_count; t++) {
+        for (size_t i = 0; i < extra[t].count; i++) {
+            if (strcmp(argv[0], extra[t].cmds[i].name) == 0) {
+                extra[t].cmds[i].run(argc, argv);
+                return;
+            }
         }
     }
     deck_printf("unknown command: %s (try 'help')\r\n", argv[0]);

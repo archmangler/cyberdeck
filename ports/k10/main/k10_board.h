@@ -5,7 +5,10 @@
 #define K10_BOARD_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
+
+#include "esp_err.h"
 
 /* I2C bus: XL9535 IO expander, sensors, camera control */
 #define K10_I2C_SDA 47
@@ -34,7 +37,37 @@
 #define K10_RGB_GPIO 46
 #define K10_RGB_COUNT 3
 
+/* Camera: GC2145 on the DVP bus, SCCB shares the I2C bus above (port 0) */
+#define K10_CAM_XCLK 7
+#define K10_CAM_PCLK 17
+#define K10_CAM_VSYNC 4
+#define K10_CAM_HREF 5
+#define K10_CAM_D0 8
+#define K10_CAM_D1 10
+#define K10_CAM_D2 11
+#define K10_CAM_D3 9
+#define K10_CAM_D4 18
+#define K10_CAM_D5 16
+#define K10_CAM_D6 15
+#define K10_CAM_D7 6
+#define K10_CAM_SCCB_ADDR 0x3C
+
+/* Audio: I2S0, ES7243E ADC (mics) at 0x11, NS4168 amp. The amp's enable
+ * shares the WS line, so the bus runs full duplex. */
+#define K10_AUD_MCLK 3
+#define K10_AUD_BCLK 0
+#define K10_AUD_WS 38
+#define K10_AUD_DOUT 45
+#define K10_AUD_DIN 39
+#define K10_ES7243E_ADDR 0x11
+
+/* app_wifi.c: the telnet side of the console */
+void k10_net_poll(void);
+int k10_net_getc(void);
+void k10_net_write(const char *s, size_t len);
+
 /* k10_io.c */
+esp_err_t k10_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t val);
 bool k10_io_init(void);
 bool k10_keys_read(bool *a_down, bool *b_down); /* false on I2C error */
 void k10_backlight(bool on);
@@ -46,5 +79,14 @@ void k10_rgb_show(void);
 bool k10_screen_init(void);
 void k10_screen_write(const char *s, unsigned len);
 void k10_screen_refresh(void); /* push changed rows; call from the main loop */
+/* An app can take the whole screen (camera, meters). While claimed the
+ * terminal keeps its text but does not draw; releasing redraws it. */
+void k10_screen_claim(bool claimed);
+bool k10_screen_claimed(void);
+/* Draw RGB565 pixels (already byte-swapped for the panel). Blocks until sent. */
+void k10_lcd_blit(int x, int y, int w, int h, const uint16_t *px);
+void k10_lcd_fill(int x, int y, int w, int h, uint16_t rgb565);
+void k10_lcd_text(int x, int y, const char *s, uint16_t fg, uint16_t bg); /* 8x16 cells */
+#define K10_RGB565(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
 
 #endif /* K10_BOARD_H */

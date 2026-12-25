@@ -86,6 +86,10 @@ typedef struct {
 #define DECK_SHELL_LINE_LEN 96
 
 void deck_shell_init(void);
+/* Boards and apps can add commands (up to DECK_SHELL_MAX_EXTRA tables).
+ * The table must stay valid for the life of the program. */
+#define DECK_SHELL_MAX_EXTRA 8
+int deck_shell_register(const deck_cmd_t *cmds, size_t count);
 void deck_shell_feed(int c);          /* one character of console input */
 void deck_shell_exec(char *line);     /* run one command line (modified in place) */
 int deck_shell_split(char *line, char **argv, int max); /* returns argc */

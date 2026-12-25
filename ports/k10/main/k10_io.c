@@ -119,6 +119,41 @@ bool k10_io_init(void)
     return ok;
 }
 
+/* Register write to any device on the shared bus; devices are added on first use. */
+esp_err_t k10_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t val)
+{
+    static struct {
+        uint8_t addr;
+        i2c_master_dev_handle_t dev;
+    } devs[6];
+    static int ndev;
+    i2c_master_dev_handle_t dev = NULL;
+    for (int i = 0; i < ndev; i++) {
+        if (devs[i].addr == addr) {
+            dev = devs[i].dev;
+        }
+    }
+    if (dev == NULL) {
+        if (ndev == (int)(sizeof devs / sizeof devs[0])) {
+            return ESP_ERR_NO_MEM;
+        }
+        i2c_device_config_t cfg = {
+            .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+            .device_address = addr,
+            .scl_speed_hz = 100000,
+        };
+        esp_err_t err = i2c_master_bus_add_device(bus, &cfg, &dev);
+        if (err != ESP_OK) {
+            return err;
+        }
+        devs[ndev].addr = addr;
+        devs[ndev].dev = dev;
+        ndev++;
+    }
+    uint8_t buf[2] = {reg, val};
+    return i2c_master_transmit(dev, buf, sizeof buf, 50);
+}
+
 bool k10_keys_read(bool *a_down, bool *b_down)
 {
     uint8_t reg = EXP_INPUT0, in[2];

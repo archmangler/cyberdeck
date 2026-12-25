@@ -126,6 +126,10 @@ static void test_shell(void)
     int argc = deck_shell_split(buf, argv, DECK_SHELL_MAX_ARGS);
     CHECK(argc == 3 && strcmp(argv[0], "led") == 0 && strcmp(argv[1], "2") == 0 && strcmp(argv[2], "on") == 0);
 
+    char q[] = "wifi join \"My Home Net\" secret";
+    argc = deck_shell_split(q, argv, DECK_SHELL_MAX_ARGS);
+    CHECK(argc == 4 && strcmp(argv[2], "My Home Net") == 0 && strcmp(argv[3], "secret") == 0);
+
     char cmd1[] = "led 2 on";
     deck_shell_exec(cmd1);
     CHECK(leds[2]);
@@ -159,6 +163,22 @@ static void test_shell(void)
     CHECK(leds[1]);
 }
 
+static int extra_runs, extra_argc;
+static void cmd_extra(int argc, char **argv) { (void)argv; extra_runs++; extra_argc = argc; }
+static const deck_cmd_t extra_cmds[] = {{"zap", "test command", cmd_extra}};
+
+static void test_shell_register(void)
+{
+    CHECK(deck_shell_register(extra_cmds, 1) == 0);
+    char cmd[] = "zap a b";
+    deck_shell_exec(cmd);
+    CHECK(extra_runs == 1 && extra_argc == 3);
+    clear_out();
+    char help[] = "help";
+    deck_shell_exec(help);
+    CHECK(strstr(out, "zap") != NULL);
+}
+
 static void test_telemetry(void)
 {
     uint32_t loops0 = deck_stats.loops;
@@ -178,6 +198,7 @@ int main(void)
     test_app_switching();
     test_long_press_goes_home();
     test_shell();
+    test_shell_register();
     test_telemetry();
     printf("%d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;

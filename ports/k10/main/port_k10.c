@@ -2,6 +2,7 @@
  *   console  native USB Serial/JTAG (the K10's USB-C port), mirrored on the LCD
  *   LEDs     led0..2 = the three WS2812s (cyan, amber, magenta), led3 = user LED
  *   buttons  A = button 0 (long press: home), B = button 1
+ *   network  telnet on port 23 joins the console when turned on (app_wifi.c)
  *   timing   esp_timer */
 #include <string.h>
 
@@ -39,6 +40,7 @@ void deck_port_write(const char *s, size_t len)
     if (usb_ok) {
         usb_serial_jtag_write_bytes(s, len, 0); /* never block if no host is listening */
     }
+    k10_net_write(s, len);
     k10_screen_write(s, (unsigned)len);
 }
 
@@ -48,7 +50,7 @@ int deck_port_getc(void)
     if (usb_ok && usb_serial_jtag_read_bytes(&c, 1, 0) == 1) {
         return c;
     }
-    return -1;
+    return k10_net_getc();
 }
 
 /* ------------------------------------------------------------- LEDs */
@@ -107,6 +109,7 @@ void deck_port_poll(void)
     uint32_t now = deck_port_millis();
 
     k10_screen_refresh();
+    k10_net_poll();
 
     if (now - last_poll < KEY_POLL_MS) {
         return; /* keys sit behind I2C: poll at 100 Hz, not every loop */

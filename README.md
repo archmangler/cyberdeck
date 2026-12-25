@@ -17,7 +17,7 @@ core/src/                 the portable core (no hardware code)
 apps/                     launcher, sysinfo, ledlab, and the app table (apps.c)
 ports/host/               runs DeckOS in a macOS or Linux terminal
 ports/h573i_dk/           STM32H573I-DK firmware (clock, BSP, UART console)
-ports/k10/                UNIHIKER K10 firmware (ESP-IDF; USB console, LCD terminal, keys, RGB LEDs)
+ports/k10/                UNIHIKER K10 firmware (ESP-IDF; USB + telnet console, LCD, camera, mic, Wi-Fi apps)
 tests/test_core.c         host unit tests for the core
 tools/fetch_vendor.sh     fetches the parts of ST's STM32CubeH5 the firmware needs
 ```
@@ -103,14 +103,34 @@ python3 -m esptool --chip esp32s3 -p /dev/cu.usbmodem* write-flash 0x0 ports/k10
 If it won't connect, hold BOOT while plugging in the USB cable to enter
 download mode, flash, then press RST.
 
-Build from source with ESP-IDF 5.5:
+Build from source with ESP-IDF 5.5. The camera driver is fetched once
+into `ports/k10/components/` (not committed):
 
 ```
 . ~/.espressif/<your idf>/esp-idf/export.sh    # or wherever your ESP-IDF lives
 cd ports/k10
+./fetch_components.sh
 idf.py set-target esp32s3
 idf.py build flash monitor
 ```
+
+### K10 apps
+
+The launcher lists them; press A to move, hold A to open, hold A again to come home.
+
+| App | What it does | Keys | Shell |
+| --- | --- | --- | --- |
+| camera | live view from the GC2145, 240x240 crop, FPS shown | A freeze, B flip | `cam`, `cam flip`, `cam mirror`, `cam swap` (if colours look wrong), `cam exposure <0-255>` |
+| listen | voice step 1: mic level meter; loud sounds (a clap) become keyword events and flash the LEDs | A reset counts, B trigger level (-10 to -50 dB) | `mic`, `mic threshold <dB>` |
+| wifi | network status and scan | A scan, B status | `wifi scan`, `wifi join <name> [password]`, `wifi off`, `telnet on\|off` |
+| sysinfo | diagnostics: board, clock, loop health | press to refresh | `stats` |
+| ledlab | diagnostics: LED and button check | press: next pattern | `led` |
+
+The Wi-Fi commands work from any app. `wifi join "My Network" password`
+saves the network in the K10's flash and rejoins it at every boot.
+`telnet on` (also saved) opens the same shell on TCP port 23:
+`nc <k10-ip> 23` or `telnet <k10-ip>`. Telnet has no password and is not
+encrypted, so turn it on only on a network you trust.
 
 Notes: the screen uses ESP-IDF's built-in ST7789 driver, whose basic
 command set matches the K10's ILI9341. If colours look wrong, switch to the
@@ -133,7 +153,7 @@ home, then `stats`.
 1. ThreadX plus the 240x240 LCD and touch through LVGL: a real launcher screen.
 2. Ethernet (NetX Duo): the shell over TCP.
 3. microSD (FileX): settings and logs.
-4. K10: Wi-Fi shell, offline voice commands as keyword events, camera preview.
+4. K10: offline voice commands (ESP-SR wake word and commands) as keyword events, and "what is this" on camera frames.
 5. Port to the STM32N6570-DK: add `ports/n6570_dk/` and the camera and NPU services.
 6. Security co-processor role on the H573: key storage and signed updates.
 
@@ -141,7 +161,9 @@ home, then `stats`.
 
 DeckOS code in `core/`, `apps/`, `ports/host/`, `ports/k10/` (except the
 font), `tests/` and `tools/` is the project's own. `ports/k10/main/font8x8_basic.h`
-is Daniel Hepper's public-domain 8x8 font. Files copied from ST's STM32CubeH5 example
+is Daniel Hepper's public-domain 8x8 font. The ES7243E microphone init
+sequence and camera tuning come from the MIT-licensed k10-lua firmware.
+`ports/k10/components/` (Espressif's esp32-camera and esp_jpeg, Apache-2.0) is fetched, not committed. Files copied from ST's STM32CubeH5 example
 (`ports/h573i_dk/Inc/stm32h5xx_hal_conf.h`, `stm32h573i_discovery_conf.h`,
 `Src/system_stm32h5xx.c`, `Startup/`, the linker script) keep ST's licence
 headers. `third_party/` is fetched, not committed.
