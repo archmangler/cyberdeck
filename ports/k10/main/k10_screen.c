@@ -119,6 +119,30 @@ static void newline(void)
     }
 }
 
+/* The row is full: move the word being typed to the next row, unless the
+ * row has no space to break at or the break falls right at the end. */
+static void wrap(bool at_space)
+{
+    char carry[COLS];
+    int n = 0;
+    if (!at_space) {
+        int sp = COLS - 1;
+        while (sp >= 0 && grid[cur_y][sp] != ' ') {
+            sp--;
+        }
+        if (sp > 0) {
+            n = COLS - 1 - sp;
+            memcpy(carry, &grid[cur_y][sp + 1], (size_t)n);
+            memset(&grid[cur_y][sp + 1], ' ', (size_t)n);
+            dirty[cur_y] = true;
+        }
+    }
+    newline();
+    memcpy(grid[cur_y], carry, (size_t)n);
+    cur_x = n;
+    dirty[cur_y] = true;
+}
+
 void k10_screen_write(const char *s, unsigned len)
 {
     if (panel == NULL) {
@@ -136,7 +160,10 @@ void k10_screen_write(const char *s, unsigned len)
             }
         } else if (c >= 0x20 && c < 0x7f) {
             if (cur_x >= COLS) {
-                newline();
+                wrap(c == ' ');
+                if (c == ' ') {
+                    continue; /* a space at the wrap point is dropped */
+                }
             }
             grid[cur_y][cur_x++] = (char)c;
             dirty[cur_y] = true;

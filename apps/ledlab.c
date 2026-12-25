@@ -52,7 +52,7 @@ static void enter(void)
 {
     step = 0;
     last_ms = deck_port_millis();
-    deck_printf("\r\n-- ledlab -- pattern: %s (button: next pattern, long press: home)\r\n",
+    deck_printf("\r\n-- ledlab --\r\n press: pattern  hold: home\r\n pattern: %s\r\n",
                 names[pattern]);
 }
 
@@ -70,7 +70,7 @@ static void event(const deck_event_t *ev)
     if (ev->type == DECK_EV_BUTTON) {
         pattern = (pattern_t)((pattern + 1) % PAT_N);
         step = 0;
-        deck_printf("\r\n[ledlab] pattern: %s\r\n", names[pattern]);
+        deck_printf("\r\n pattern: %s\r\n", names[pattern]);
         deck_shell_prompt();
     }
 }
@@ -82,7 +82,7 @@ static void exit_app(void)
 
 const deck_app_t ledlab_app = {
     .name = "ledlab",
-    .summary = "LED patterns (button cycles)",
+    .summary = "LED patterns",
     .enter = enter,
     .tick = tick,
     .event = event,

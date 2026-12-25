@@ -10,16 +10,18 @@ static uint32_t last_ms;
 static void show(void)
 {
     uint32_t up = deck_port_millis() / 1000u;
-    deck_printf("\r\n[sysinfo] %s @ %lu MHz | up %lus | %lu loops/s | max tick %lu us | ev %lu/%lu drop\r\n",
-                deck_port_board_name(), (unsigned long)(deck_port_cpu_hz() / 1000000u),
-                (unsigned long)up, (unsigned long)deck_stats.loops_per_sec,
-                (unsigned long)deck_stats.max_tick_us, (unsigned long)deck_stats.events_posted,
+    deck_printf("\r\n%s @ %lu MHz\r\n", deck_port_board_name(),
+                (unsigned long)(deck_port_cpu_hz() / 1000000u));
+    deck_printf(" up %lus  %lu loops/s\r\n", (unsigned long)up,
+                (unsigned long)deck_stats.loops_per_sec);
+    deck_printf(" max tick %lu us\r\n", (unsigned long)deck_stats.max_tick_us);
+    deck_printf(" events %lu, dropped %lu\r\n", (unsigned long)deck_stats.events_posted,
                 (unsigned long)deck_stats.events_dropped);
 }
 
 static void enter(void)
 {
-    deck_puts("\r\n-- sysinfo -- (button: refresh, long press: home)\r\n");
+    deck_puts("\r\n-- sysinfo --\r\n press: refresh  hold: home\r\n");
     show();
     last_ms = deck_port_millis();
 }
@@ -43,7 +45,7 @@ static void event(const deck_event_t *ev)
 
 const deck_app_t sysinfo_app = {
     .name = "sysinfo",
-    .summary = "board, clock and live telemetry",
+    .summary = "board + telemetry",
     .enter = enter,
     .tick = tick,
     .event = event,

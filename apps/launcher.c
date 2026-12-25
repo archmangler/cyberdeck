@@ -13,9 +13,9 @@ static void show(void)
     deck_puts("\r\n-- launcher --\r\n");
     for (size_t i = 1; i < deck_app_count(); i++) {
         const deck_app_t *a = deck_app_at(i);
-        deck_printf(" %c %-10s %s\r\n", i == cursor ? '>' : ' ', a->name, a->summary);
+        deck_printf(" %c %-8s %s\r\n", i == cursor ? '>' : ' ', a->name, a->summary);
     }
-    deck_puts(" button: next   long press: open   or type: run <app>\r\n");
+    deck_puts(" press: next  hold: open\r\n");
 }
 
 static void enter(void)

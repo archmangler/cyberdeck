@@ -4,14 +4,13 @@
 static void banner(void)
 {
     deck_puts("\r\n");
-    deck_puts("  ____            _     ___  ____\r\n");
-    deck_puts(" |  _ \\  ___  ___| | __/ _ \\/ ___|\r\n");
-    deck_puts(" | | | |/ _ \\/ __| |/ / | | \\___ \\\r\n");
-    deck_puts(" | |_| |  __/ (__|   <| |_| |___) |\r\n");
-    deck_puts(" |____/ \\___|\\___|_|\\_\\\\___/|____/\r\n\r\n");
-    deck_printf(" DeckOS %s on %s @ %lu MHz\r\n", DECK_VERSION, deck_port_board_name(),
+    deck_puts(" ___         _   ___  ___\r\n");
+    deck_puts("|   \\ ___ __| |_/ _ \\/ __|\r\n");
+    deck_puts("| |) / -_) _| / / (_) \\__ \\\r\n");
+    deck_puts("|___/\\___\\__|_\\_\\\\___/|___/\r\n\r\n");
+    deck_printf(" DeckOS %s\r\n %s @ %lu MHz\r\n", DECK_VERSION, deck_port_board_name(),
                 (unsigned long)(deck_port_cpu_hz() / 1000000u));
-    deck_puts(" type 'help' for commands. long-press the user button for home.\r\n\r\n");
+    deck_puts(" type help for commands\r\n hold the main button: home\r\n\r\n");
 }
 
 void deck_init(void)
