@@ -86,6 +86,9 @@ bool k10_screen_init(void)
     esp_lcd_panel_reset(panel);
     esp_lcd_panel_init(panel);
     esp_lcd_panel_invert_color(panel, false);
+    /* The K10's panel is mounted flipped: mirror Y gives upright 240x320
+     * (the same default as the k10-lua firmware's rotation mode 1). */
+    esp_lcd_panel_mirror(panel, false, true);
     esp_lcd_panel_disp_on_off(panel, true);
 
     rowbuf = heap_caps_malloc(K10_LCD_W * 16 * sizeof(uint16_t), MALLOC_CAP_DMA);
