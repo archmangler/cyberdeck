@@ -1,0 +1,4 @@
+build/
+ports/h573i_dk/build/
+third_party/
+.DS_Store
