@@ -2,8 +2,8 @@
 
 DeckOS is the launcher-and-services layer of an AI cyberdeck built on ST
 discovery kits. This repository holds a portable C core, a few starter apps,
-a host simulator, unit tests, and the first board port: the
-**STM32H573I-DK**. The STM32N6570-DK (NPU and camera) port comes next and
+a host simulator, unit tests, and two board ports: the
+**STM32H573I-DK** and the **DFRobot UNIHIKER K10** (ESP32-S3). The STM32N6570-DK (NPU and camera) port comes next and
 reuses everything outside `ports/`.
 
 Plan and background: see the project doc "AI cyberdeck on the STM32N6570-DK: plan".
@@ -17,6 +17,7 @@ core/src/                 the portable core (no hardware code)
 apps/                     launcher, sysinfo, ledlab, and the app table (apps.c)
 ports/host/               runs DeckOS in a macOS or Linux terminal
 ports/h573i_dk/           STM32H573I-DK firmware (clock, BSP, UART console)
+ports/k10/                UNIHIKER K10 firmware (ESP-IDF; USB console, LCD terminal, keys, RGB LEDs)
 tests/test_core.c         host unit tests for the core
 tools/fetch_vendor.sh     fetches the parts of ST's STM32CubeH5 the firmware needs
 ```
@@ -79,6 +80,43 @@ reliably (ST FAQ: "Possible communication failure between STLINK-V3 and some
 recent computers"). If flashing fails with `DEV_USB_COMM_ERR`, connect
 through a USB 3.0 hub or dock. See the bring-up log in the plan doc.
 
+## UNIHIKER K10
+
+The K10 flashes over its own USB-C port (the ESP32-S3's native USB), so no
+ST-LINK is involved. DeckOS output is mirrored on the screen as a green
+terminal.
+
+| DeckOS | K10 |
+| --- | --- |
+| button 0 (short: act, long: home) | A |
+| button 1 | B |
+| led0, led1, led2 | the three RGB LEDs (cyan, amber, magenta) |
+| led3 | user LED |
+| console | USB-C, 115200 (any baud works on native USB) |
+
+Flash the prebuilt image (needs `esptool`: `pip3 install esptool`, or use your ESP-IDF environment):
+
+```
+python3 -m esptool --chip esp32s3 -p /dev/cu.usbmodem* write-flash 0x0 ports/k10/prebuilt/deckos_k10_merged.bin
+```
+
+If it won't connect, hold BOOT while plugging in the USB cable to enter
+download mode, flash, then press RST.
+
+Build from source with ESP-IDF 5.5:
+
+```
+. ~/.espressif/<your idf>/esp-idf/export.sh    # or wherever your ESP-IDF lives
+cd ports/k10
+idf.py set-target esp32s3
+idf.py build flash monitor
+```
+
+Notes: the screen uses ESP-IDF's built-in ST7789 driver, whose basic
+command set matches the K10's ILI9341. If colours look wrong, switch to the
+`espressif/esp_lcd_ili9341` component. Pin map and sources are in
+`ports/k10/main/k10_board.h`.
+
 ## Talk to it
 
 ```
@@ -95,13 +133,15 @@ home, then `stats`.
 1. ThreadX plus the 240x240 LCD and touch through LVGL: a real launcher screen.
 2. Ethernet (NetX Duo): the shell over TCP.
 3. microSD (FileX): settings and logs.
-4. Port to the STM32N6570-DK: add `ports/n6570_dk/` and the camera and NPU services.
-5. Security co-processor role on the H573: key storage and signed updates.
+4. K10: Wi-Fi shell, offline voice commands as keyword events, camera preview.
+5. Port to the STM32N6570-DK: add `ports/n6570_dk/` and the camera and NPU services.
+6. Security co-processor role on the H573: key storage and signed updates.
 
 ## Licences
 
-DeckOS code in `core/`, `apps/`, `ports/host/`, `tests/` and `tools/` is the
-project's own. Files copied from ST's STM32CubeH5 example
+DeckOS code in `core/`, `apps/`, `ports/host/`, `ports/k10/` (except the
+font), `tests/` and `tools/` is the project's own. `ports/k10/main/font8x8_basic.h`
+is Daniel Hepper's public-domain 8x8 font. Files copied from ST's STM32CubeH5 example
 (`ports/h573i_dk/Inc/stm32h5xx_hal_conf.h`, `stm32h573i_discovery_conf.h`,
 `Src/system_stm32h5xx.c`, `Startup/`, the linker script) keep ST's licence
 headers. `third_party/` is fetched, not committed.

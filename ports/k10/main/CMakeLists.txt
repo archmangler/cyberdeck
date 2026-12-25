@@ -1,0 +1,15 @@
+# The portable DeckOS core and apps are compiled straight from the repo.
+set(DECK ${CMAKE_CURRENT_LIST_DIR}/../../..)
+
+idf_component_register(
+    SRCS
+        port_k10.c k10_io.c k10_screen.c
+        ${DECK}/core/src/deck_event.c ${DECK}/core/src/deck_app.c
+        ${DECK}/core/src/deck_console.c ${DECK}/core/src/deck_shell.c
+        ${DECK}/core/src/deck_telemetry.c ${DECK}/core/src/deck_main.c
+        ${DECK}/apps/apps.c ${DECK}/apps/launcher.c
+        ${DECK}/apps/sysinfo.c ${DECK}/apps/ledlab.c
+    INCLUDE_DIRS . ${DECK}/core/include
+    REQUIRES esp_driver_i2c esp_driver_rmt esp_driver_spi esp_lcd
+             esp_driver_usb_serial_jtag esp_timer esp_hw_support
+)
