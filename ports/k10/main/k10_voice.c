@@ -47,7 +47,7 @@ typedef struct {
 
 enum {
     CMD_HOME = 1, CMD_CAMERA, CMD_METER, CMD_NETWORK, CMD_SYSINFO, CMD_LIGHTLAB, CMD_LIGHTS_ON, CMD_LIGHTS_OFF,
-    CMD_HELP, CMD_LINK_OPEN, CMD_LINK_CLOSE, CMD_REBOOT, CMD_REMOTE, CMD_LOCAL
+    CMD_HELP, CMD_LINK_OPEN, CMD_LINK_CLOSE, CMD_REBOOT, CMD_REMOTE, CMD_LOCAL, CMD_CONFIRM
 };
 
 static const voice_cmd_t cmds[] = {
@@ -68,9 +68,11 @@ static const voice_cmd_t cmds[] = {
     /* always the K10's own */
     {CMD_LINK_OPEN, "connect", NULL},
     {CMD_LINK_CLOSE, "disconnect", NULL},
-    {CMD_REBOOT, "reboot", NULL},
-    {CMD_REMOTE, "remote", NULL},
-    {CMD_LOCAL, "local", NULL},
+    {CMD_REBOOT, "reboot", NULL}, /* asks for "confirm" next */
+    {CMD_CONFIRM, "confirm", NULL},
+    /* not just "remote": it sounds too much like "reboot" */
+    {CMD_REMOTE, "remote control", NULL},
+    {CMD_LOCAL, "local control", NULL},
     {CMD_HELP, "show commands", NULL},
     {CMD_HELP, "what can you do", NULL},
 };
@@ -97,6 +99,8 @@ static char status[48] = "not started";
 static char last_heard[40] = "-";
 static uint32_t wakes, heard;
 static bool remote_mode;          /* send intents to the link peer */
+static uint32_t reboot_armed_until; /* "reboot" waits for "confirm" until then */
+#define CONFIRM_MS 8000u
 static bool ack_pending;
 static uint32_t ack_deadline_ms;
 #define ACK_TIMEOUT_MS 1500u
@@ -320,6 +324,18 @@ static void run_local(const voice_cmd_t *c)
         k10_link_set_tcp(c->id == CMD_LINK_OPEN);
         break;
     case CMD_REBOOT:
+        reboot_armed_until = deck_port_millis() + CONFIRM_MS;
+        deck_puts("voice: reboot? say \"confirm\"\r\n");
+        k10_audio_tone(K10_TONE_WAKE);
+        force_listen = true; /* no need to say "Computer" again */
+        return;
+    case CMD_CONFIRM:
+        if (reboot_armed_until == 0 || (int32_t)(deck_port_millis() - reboot_armed_until) > 0) {
+            reboot_armed_until = 0;
+            deck_puts("voice: nothing to confirm\r\n");
+            k10_audio_tone(K10_TONE_FAIL);
+            return;
+        }
         deck_puts("voice: rebooting...\r\n");
         k10_audio_tone(K10_TONE_OK);
         vTaskDelay(pdMS_TO_TICKS(250)); /* let the tone play */
@@ -359,6 +375,10 @@ void k10_voice_poll(void)
     }
     deck_port_led_set(2, false);
     if (m.kind == MSG_TIMEOUT) {
+        if (reboot_armed_until != 0) {
+            reboot_armed_until = 0;
+            deck_puts("voice: reboot cancelled\r\n");
+        }
         k10_audio_tone(K10_TONE_FAIL);
         deck_puts("voice: didn't catch that\r\n");
         return;
@@ -368,6 +388,10 @@ void k10_voice_poll(void)
         return;
     }
     heard++;
+    if (c->id != CMD_CONFIRM && reboot_armed_until != 0) {
+        reboot_armed_until = 0;
+        deck_puts("voice: reboot cancelled\r\n");
+    }
     snprintf(last_heard, sizeof last_heard, "%s", c->phrase);
     deck_printf("voice: \"%s\" (%d%%)\r\n", c->phrase, (int)(m.prob * 100));
     if (c->intent != NULL) {

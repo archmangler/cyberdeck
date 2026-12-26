@@ -133,8 +133,8 @@ Voice control runs in the background in every app, entirely on the K10
 commands; no network). Say "Computer", wait for the magenta LED, then say
 one of: "go home", "open camera", "open sound meter", "open network",
 "system info", "open light lab", "lights on", "lights off", "connect" (turns on the deck link over Wi-Fi
-and shows the address to connect to), "disconnect", "reboot", "remote",
-"local", "show commands". The speaker answers: a short beep when it hears
+and shows the address to connect to), "disconnect", "reboot" (then "confirm" within 8 s, no need to say
+"Computer" again), "remote control", "local control", "show commands". The speaker answers: a short beep when it hears
 "Computer", a rising pair when a command worked, a falling pair when it
 failed or wasn't understood. `voice commands`
 lists every accepted phrase. Results also reach the app in front as `DECK_EV_KEYWORD`
@@ -224,16 +224,16 @@ if nothing arrives, check them with `link pins`.
 
 Most voice commands are portable **intents** (`home`, `open <app>`,
 `lights on`, `lights off`) that any DeckOS board can run. "Computer,
-remote" sends them over the deck link to the board at the other end;
-"Computer, local" brings them back to the K10. The choice is saved. The
+remote control" sends them over the deck link to the board at the other end;
+"Computer, local control" brings them back to the K10. The choice is saved. The
 other board runs the intent and answers, so the K10 beeps "done" or
 "failed" for what happened over there. With no board linked, remote mode
-falls back to the K10 itself. "connect", "disconnect", "reboot", "remote",
-"local" and "show commands" always act on the K10.
+falls back to the K10 itself. "connect", "disconnect", "reboot", "confirm", "remote control", "local
+control" and "show commands" always act on the K10.
 
 Try it with the simulator: "Computer, connect", start
 `./build/host/deckos_host --link <k10-ip>` on the Mac, then "Computer,
-remote" and "Computer, system info": the Mac opens sysinfo and the K10
+remote control" and "Computer, system info": the Mac opens sysinfo and the K10
 beeps "done". "Computer, open camera" fails (the simulator has no camera)
 and the K10 beeps "failed". From any board's shell, `do <intent>` runs an
 intent locally and `link do <intent>` asks the peer.
