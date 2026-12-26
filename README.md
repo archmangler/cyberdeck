@@ -143,6 +143,12 @@ app can add its own reactions. The command list is in
 `ports/k10/main/k10_voice.c`: add a line, rebuild, and MultiNet7 learns
 the new phrase from its spelling.
 
+Network checks, from the USB console, telnet or `link run`: `net` (IP,
+gateway, DNS server, signal), `ping <host> [count]`, `traceroute <host>`,
+`nslookup <host>`. A quick fault-finding order: `ping` the gateway that `net`
+shows (Wi-Fi and router), then `ping 1.1.1.1` (internet), then `nslookup
+example.com` (DNS). The deck pauses while they wait for replies.
+
 The Wi-Fi commands work from any app. `wifi join "My Network" password`
 saves the network in the K10's flash and rejoins it at every boot.
 `telnet on` (also saved) opens the same shell on TCP port 23:

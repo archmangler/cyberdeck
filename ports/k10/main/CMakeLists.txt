@@ -5,7 +5,7 @@ idf_component_register(
     SRCS
         port_k10.c k10_io.c k10_screen.c
         apps_k10.c app_camera.c app_listen.c app_wifi.c
-        k10_audio.c k10_voice.c k10_link.c
+        k10_audio.c k10_voice.c k10_link.c k10_net_tools.c
         ${DECK}/core/src/deck_event.c ${DECK}/core/src/deck_app.c
         ${DECK}/core/src/deck_console.c ${DECK}/core/src/deck_shell.c
         ${DECK}/core/src/deck_telemetry.c ${DECK}/core/src/deck_main.c

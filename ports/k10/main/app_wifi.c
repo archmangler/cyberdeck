@@ -355,6 +355,7 @@ static const deck_cmd_t wifi_cmds[] = {
 static int init(void)
 {
     wifi_start(); /* joins the saved network at boot, in the background */
+    k10_net_tools_init();
     return deck_shell_register(wifi_cmds, 2);
 }
 

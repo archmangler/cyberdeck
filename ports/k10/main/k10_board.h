@@ -77,6 +77,7 @@ void k10_link_poll(void);
 void k10_link_set_tcp(bool on); /* also used by voice: "open link" / "terminate link" */
 bool k10_wifi_connected(void);  /* app_wifi.c */
 bool k10_wifi_ip(char *buf, size_t len);
+void k10_net_tools_init(void); /* k10_net_tools.c: net, ping, traceroute, nslookup */
 
 /* k10_voice.c: speech recogniser, drained from the main loop */
 void k10_voice_poll(void);
