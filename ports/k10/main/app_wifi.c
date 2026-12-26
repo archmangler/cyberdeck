@@ -6,11 +6,11 @@
  *   wifi scan                 list networks nearby
  *   wifi join <ssid> [pass]   join and remember (use "quotes" for spaces)
  *   wifi off                  disconnect and forget
- *   telnet [on|off]           shell on TCP port 23 (remembered; off by default)
+ *   telnet [on|off]           shell on TCP port 23, password login (remembered; off by default)
  *
  * The network name and password are kept only in the K10's own flash (NVS).
- * Telnet has no password and is not encrypted: anyone on the same network
- * can use the shell while it is on. Use it on a network you trust. */
+ * Telnet needs the deck password (passwd) but is not encrypted: someone
+ * watching the network could read it. Use it on a network you trust. */
 #include <stdio.h>
 #include <string.h>
 
@@ -35,6 +35,15 @@ static int listen_fd = -1, client_fd = -1;
 static uint8_t rx[RX_RING];
 static unsigned rx_head, rx_tail;
 static enum { T_DATA, T_IAC, T_OPT, T_SB, T_SB_IAC } tstate;
+
+/* Telnet login: a client must give the deck password (passwd) first. */
+#define LOGIN_TRIES 3
+#define LOGIN_LOCKOUT_MS 2000u
+static bool authed;
+static char pw_buf[64];
+static size_t pw_len;
+static int tries;
+static uint32_t locked_until;
 
 /* ------------------------------------------------------------ Wi-Fi */
 
@@ -108,7 +117,7 @@ static void print_status(void)
                     ap.rssi, IP2STR(&ip.ip));
     }
     deck_printf(" telnet %s%s\r\n", telnet_on ? "on, port 23" : "off",
-                client_fd >= 0 ? " (client connected)" : "");
+                client_fd >= 0 ? (authed ? " (client logged in)" : " (client at login)") : "");
 }
 
 static const char *auth_name(wifi_auth_mode_t a)
@@ -198,6 +207,56 @@ static void rx_put(uint8_t c)
     }
 }
 
+static void client_send(const char *s)
+{
+    if (client_fd >= 0) {
+        send(client_fd, s, strlen(s), MSG_DONTWAIT);
+    }
+}
+
+static void drop_client(const char *why)
+{
+    if (client_fd >= 0) {
+        close(client_fd);
+        client_fd = -1;
+    }
+    authed = false;
+    deck_printf("telnet: %s\r\n", why);
+}
+
+/* A character typed before login: collect the password, don't echo it. */
+static void login_char(uint8_t c)
+{
+    if ((int32_t)(deck_port_millis() - locked_until) < 0) {
+        return; /* after a wrong password: ignore input for a moment */
+    }
+    if (c == '\r' || c == '\n') {
+        if (pw_len == 0) {
+            return;
+        }
+        pw_buf[pw_len] = '\0';
+        bool ok = k10_pw_check(pw_buf);
+        memset(pw_buf, 0, sizeof pw_buf);
+        pw_len = 0;
+        if (ok) {
+            authed = true;
+            client_send("\r\nwelcome to DeckOS\r\n");
+            deck_puts("\r\ntelnet: client logged in\r\n");
+            deck_shell_prompt();
+        } else if (++tries >= LOGIN_TRIES) {
+            client_send("\r\nwrong password, bye\r\n");
+            drop_client("client failed to log in, disconnected");
+        } else {
+            locked_until = deck_port_millis() + LOGIN_LOCKOUT_MS;
+            client_send("\r\nwrong password\r\npassword: ");
+        }
+    } else if ((c == 8 || c == 127) && pw_len > 0) {
+        pw_len--;
+    } else if (c >= 32 && pw_len < sizeof pw_buf - 1) {
+        pw_buf[pw_len++] = (char)c;
+    }
+}
+
 /* Strip telnet negotiation (IAC ...) and the NUL that follows a CR. */
 static void telnet_byte(uint8_t c)
 {
@@ -206,7 +265,11 @@ static void telnet_byte(uint8_t c)
         if (c == 255) {
             tstate = T_IAC;
         } else if (c != 0) {
-            rx_put(c);
+            if (authed) {
+                rx_put(c);
+            } else {
+                login_char(c);
+            }
         }
         break;
     case T_IAC:
@@ -253,20 +316,26 @@ void k10_net_poll(void)
             fcntl(fd, F_SETFL, O_NONBLOCK);
             client_fd = fd;
             tstate = T_DATA;
+            authed = false;
+            tries = 0;
+            pw_len = 0;
             /* We echo and we want characters as typed, not lines. */
             static const uint8_t hello[] = {255, 251, 1, 255, 251, 3};
             send(fd, hello, sizeof hello, 0);
-            deck_puts("\r\ntelnet: client connected\r\n");
-            deck_shell_prompt();
+            if (!k10_pw_exists()) {
+                client_send("DeckOS: no password set. On the K10: passwd <password>\r\n");
+                drop_client("refused a client: no password set");
+                return;
+            }
+            client_send("DeckOS on UNIHIKER K10\r\npassword: ");
+            deck_puts("\r\ntelnet: client connecting\r\n");
         }
         return;
     }
     uint8_t buf[64];
     int n = recv(client_fd, buf, sizeof buf, 0);
     if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) {
-        close(client_fd);
-        client_fd = -1;
-        deck_puts("telnet: client left\r\n");
+        drop_client("client left");
         return;
     }
     for (int i = 0; i < n; i++) {
@@ -298,7 +367,7 @@ int k10_net_getc(void)
 
 void k10_net_write(const char *s, size_t len)
 {
-    if (client_fd >= 0) {
+    if (client_fd >= 0 && authed) { /* nothing reaches a client before login */
         send(client_fd, s, len, MSG_DONTWAIT); /* drop rather than stall the deck */
     }
 }
@@ -337,12 +406,30 @@ static void cmd_wifi(int argc, char **argv)
     }
 }
 
+void k10_telnet_off(void)
+{
+    set_telnet(false);
+    if (client_fd >= 0) {
+        drop_client("turned off");
+    }
+}
+
 static void cmd_telnet(int argc, char **argv)
 {
-    if (argc == 2 && (strcmp(argv[1], "on") == 0 || strcmp(argv[1], "off") == 0)) {
-        set_telnet(argv[1][1] == 'n');
+    if (argc == 2 && strcmp(argv[1], "on") == 0) {
+        if (!k10_pw_exists()) {
+            deck_puts("set a password first: passwd <password>\r\n");
+            return;
+        }
+        set_telnet(true);
+    } else if (argc == 2 && strcmp(argv[1], "off") == 0) {
+        k10_telnet_off();
     }
-    deck_printf("telnet %s (no password: use on trusted networks)\r\n", telnet_on ? "on, port 23" : "off");
+    deck_printf("telnet %s, %s\r\n", telnet_on ? "on, port 23" : "off",
+                k10_pw_exists() ? "password required" : "no password set");
+    if (telnet_on) {
+        deck_puts(" not encrypted: trusted networks only\r\n");
+    }
 }
 
 static const deck_cmd_t wifi_cmds[] = {
@@ -356,6 +443,7 @@ static int init(void)
 {
     wifi_start(); /* joins the saved network at boot, in the background */
     k10_net_tools_init();
+    k10_gateway_init();
     return deck_shell_register(wifi_cmds, 2);
 }
 

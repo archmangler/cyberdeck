@@ -242,6 +242,24 @@ static void test_intents(void)
     CHECK(!deck_intent_run("dance", msg, sizeof msg));
 }
 
+static void test_time(void)
+{
+    char buf[40];
+    fake_ms = 1000;
+    CHECK(!deck_time_get(NULL, NULL));
+    CHECK(!deck_time_format(buf, sizeof buf));
+    deck_time_set(1798250000u, 420, false); /* 2026-12-26 01:53:20 UTC, from a peer */
+    CHECK(!deck_time_authoritative());
+    fake_ms = 6000;
+    uint32_t t;
+    CHECK(deck_time_get(&t, NULL) && t == 1798250005u);
+    CHECK(deck_time_format(buf, sizeof buf) && strcmp(buf, "2026-12-26 08:53:25 UTC+7") == 0);
+    deck_time_set(1798250100u, -330, true);
+    deck_time_set(1u, 0, false); /* a peer can't override our own clock */
+    CHECK(deck_time_get(&t, NULL) && t == 1798250100u);
+    CHECK(deck_time_format(buf, sizeof buf) && strstr(buf, "UTC-5:30") != NULL);
+}
+
 static void test_link_framing(void)
 {
     CHECK(deck_link_crc16((const uint8_t *)"123456789", 9) == 0x29B1);
@@ -331,6 +349,19 @@ static void test_link_session(void)
     CHECK(intent_ok == 0 && strstr(intent_msg, "no app") != NULL);
     deck_app_home();
 
+    /* time: an authoritative board shares its clock; ours (unknown) adopts it */
+    deck_time_set(1798250000u, 420, true);
+    CHECK(deck_time_authoritative());
+    fake_ms += DECK_LINK_TIME_MS;
+    deck_link_tick(fake_ms);
+    wire_deliver(); /* we receive our own TIME: ignored, we are authoritative */
+    uint32_t t1;
+    int16_t tz1;
+    CHECK(deck_time_get(&t1, &tz1) && tz1 == 420 && t1 >= 1798250000u);
+    char tb[40];
+    CHECK(deck_time_format(tb, sizeof tb) && strstr(tb, "UTC+7") != NULL);
+    wire_deliver();
+
     /* telemetry and ping */
     fake_ms += DECK_LINK_TELEM_MS;
     deck_link_tick(fake_ms);
@@ -355,6 +386,7 @@ int main(void)
     test_shell_register();
     test_telemetry();
     test_intents();
+    test_time();
     test_link_framing();
     test_link_session();
     printf("%d checks, %d failed\n", checks, failures);

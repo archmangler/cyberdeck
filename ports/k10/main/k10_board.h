@@ -78,6 +78,13 @@ void k10_link_set_tcp(bool on); /* also used by voice: "open link" / "terminate 
 bool k10_wifi_connected(void);  /* app_wifi.c */
 bool k10_wifi_ip(char *buf, size_t len);
 void k10_net_tools_init(void); /* k10_net_tools.c: net, ping, traceroute, nslookup */
+void k10_telnet_off(void);      /* app_wifi.c */
+
+/* k10_gateway.c: internet time, status web page, deck password */
+void k10_gateway_init(void);
+void k10_gateway_poll(void);
+bool k10_pw_exists(void);
+bool k10_pw_check(const char *pw);
 
 /* k10_voice.c: speech recogniser, drained from the main loop */
 void k10_voice_poll(void);

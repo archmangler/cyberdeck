@@ -12,6 +12,10 @@ static void show(void)
     uint32_t up = deck_port_millis() / 1000u;
     deck_printf("\r\n%s @ %lu MHz\r\n", deck_port_board_name(),
                 (unsigned long)(deck_port_cpu_hz() / 1000000u));
+    char t[40];
+    if (deck_time_format(t, sizeof t)) {
+        deck_printf(" %s\r\n", t);
+    }
     deck_printf(" up %lus  %lu loops/s\r\n", (unsigned long)up,
                 (unsigned long)deck_stats.loops_per_sec);
     deck_printf(" max tick %lu us\r\n", (unsigned long)deck_stats.max_tick_us);

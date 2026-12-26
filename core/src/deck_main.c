@@ -20,6 +20,7 @@ void deck_init(void)
     banner();
     deck_link_init();
     deck_intent_init();
+    deck_time_init();
     deck_apps_init();
     deck_shell_init();
     deck_app_home();

@@ -12,7 +12,8 @@ static deck_link_status_t st;
 static uint8_t tx_seq;
 static uint32_t fwd_mask = DECK_LINK_FWD_KEYWORD;
 static uint32_t last_rx_ms, last_hello_ms, last_ping_ms, last_telem_ms;
-static uint32_t ping_sent_ms;
+static uint32_t ping_sent_ms, last_time_ms;
+static bool time_due;
 static bool hello_pending; /* we owe the peer a hello reply */
 static bool in_remote_cmd; /* executing a peer's CMD: console output is mirrored back */
 static bool waiting_output; /* we sent a CMD and are printing its output */
@@ -249,6 +250,7 @@ static void handle_frame(const uint8_t *f, size_t len, uint32_t now)
         }
         if (!st.up) {
             st.up = true;
+            time_due = true; /* share our clock with the new peer */
             deck_printf("\r\nlink: up, peer %s (DeckOS %s) over %s\r\n", st.peer_board, st.peer_version,
                         st.transport);
             deck_shell_prompt();
@@ -329,6 +331,18 @@ static void handle_frame(const uint8_t *f, size_t len, uint32_t now)
                 intent_ack(p[1] != 0, msg);
             } else {
                 deck_printf("\r\nlink: peer %s: %s\r\n", p[1] ? "ok" : "failed", msg);
+                deck_shell_prompt();
+            }
+        }
+        break;
+    case DECK_LINK_TIME:
+        if (n >= 6) {
+            bool had = deck_time_get(NULL, NULL);
+            deck_time_set(get32(p), (int16_t)get16(p + 4), false);
+            if (!had && deck_time_get(NULL, NULL)) {
+                char t[40];
+                deck_time_format(t, sizeof t);
+                deck_printf("\r\nlink: time from %s: %s\r\n", st.peer_board, t);
                 deck_shell_prompt();
             }
         }
@@ -426,6 +440,17 @@ void deck_link_tick(uint32_t now)
         put32(p, now);
         deck_link_send(DECK_LINK_PING, p, 4);
     }
+    if (deck_time_authoritative() && (time_due || now - last_time_ms >= DECK_LINK_TIME_MS)) {
+        uint32_t unix_s;
+        int16_t tz;
+        deck_time_get(&unix_s, &tz);
+        uint8_t p[6];
+        put32(p, unix_s);
+        put16(p + 4, (uint16_t)tz);
+        deck_link_send(DECK_LINK_TIME, p, sizeof p);
+        time_due = false;
+        last_time_ms = now;
+    }
     if (now - last_telem_ms >= DECK_LINK_TELEM_MS) {
         last_telem_ms = now;
         send_telem();
@@ -454,6 +479,8 @@ bool deck_link_run(const char *cmdline)
     waiting_output = deck_link_send(DECK_LINK_CMD, cmdline, n);
     return waiting_output;
 }
+
+bool deck_link_in_remote_cmd(void) { return in_remote_cmd; }
 
 bool deck_link_send_intent(const char *intent)
 {

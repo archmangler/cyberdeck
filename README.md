@@ -152,8 +152,26 @@ example.com` (DNS). The deck pauses while they wait for replies.
 The Wi-Fi commands work from any app. `wifi join "My Network" password`
 saves the network in the K10's flash and rejoins it at every boot.
 `telnet on` (also saved) opens the same shell on TCP port 23:
-`nc <k10-ip> 23` or `telnet <k10-ip>`. Telnet has no password and is not
-encrypted, so turn it on only on a network you trust.
+`nc <k10-ip> 23` or `telnet <k10-ip>`. Telnet asks for the deck password,
+which you set once on the K10's own console with `passwd <password>` (6+
+characters; stored only as a salted hash). Three wrong tries disconnect.
+Telnet is still not encrypted, so someone watching your network could read
+the password: use it on a network you trust.
+
+### The K10 as the deck's network gateway
+
+- **Internet time.** Once on Wi-Fi the K10 sets its clock from
+  pool.ntp.org. `date` shows it (on every board), `timezone +7` or
+  `timezone -5:30` sets the offset (saved; UTC+7 by default). The K10 shares
+  the time with linked boards every minute, so boards without a network know
+  the time too. The host simulator uses the Mac's clock.
+- **Status page.** `web on` (saved) serves a read-only page at
+  `http://<k10-ip>/`: time, uptime, front app, loop rate, memory, Wi-Fi,
+  link and the linked board's telemetry. It refreshes every 5 s.
+  `/status.json` has the same data for scripts. It has no controls, so it
+  needs no password, but anyone on your network can read it.
+- **Network checks for the deck.** A linked board without Wi-Fi can use the
+  K10's: `link run ping 1.1.1.1`, `link run nslookup example.com`.
 
 Notes: the screen uses ESP-IDF's built-in ST7789 driver, whose basic
 command set matches the K10's ILI9341. If colours look wrong, switch to the

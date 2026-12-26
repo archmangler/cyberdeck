@@ -306,6 +306,13 @@ int main(int argc, char **argv)
     }
 
     deck_init();
+    {
+        time_t now = time(NULL);
+        struct tm g = *gmtime(&now);
+        g.tm_isdst = -1;
+        long tz_s = (long)difftime(now, mktime(&g)); /* local offset east of UTC */
+        deck_time_set((uint32_t)now, (int16_t)(tz_s / 60), true);
+    }
     while (!input_done) {
         deck_step();
     }

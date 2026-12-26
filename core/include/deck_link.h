@@ -43,6 +43,7 @@
 #define DECK_LINK_PING_MS 2000u      /* keepalive while up */
 #define DECK_LINK_TIMEOUT_MS 6000u   /* no frames for this long: link down */
 #define DECK_LINK_TELEM_MS 5000u
+#define DECK_LINK_TIME_MS 60000u  /* a board with real time shares it this often */
 
 /* Events that arrive from the peer are posted locally with this bit set in
  * their source, so apps can tell local and remote input apart. */
@@ -62,7 +63,8 @@ typedef enum {
     DECK_LINK_DONE = 7,  /* end of a CMD's output */
     DECK_LINK_TELEM = 8, /* "key=value key=value" text */
     DECK_LINK_INTENT = 9,     /* u8 id, intent text: run with deck_intent_run() */
-    DECK_LINK_INTENT_ACK = 10 /* u8 id, u8 ok, result text */
+    DECK_LINK_INTENT_ACK = 10, /* u8 id, u8 ok, result text */
+    DECK_LINK_TIME = 11        /* u32 unix seconds, i16 tz minutes: from a board with real time */
 } deck_link_type_t;
 
 /* Which local events go to the peer (deck_link_set_forward). */
@@ -106,6 +108,7 @@ bool deck_link_run(const char *cmdline); /* run a shell command on the peer */
 bool deck_link_send_intent(const char *intent);
 void deck_link_set_intent_ack_handler(void (*handler)(bool ok, const char *msg));
 void deck_link_set_forward(uint32_t mask);
+bool deck_link_in_remote_cmd(void); /* true while running a peer's command (e.g. refuse passwd) */
 uint32_t deck_link_forward(void);
 const deck_link_status_t *deck_link_status(void);
 

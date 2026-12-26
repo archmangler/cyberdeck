@@ -74,6 +74,16 @@ void deck_app_home(void);              /* back to the first app (the launcher) *
 bool deck_intent_run(const char *intent, char *msg, size_t msg_len);
 void deck_intent_init(void); /* registers the "do" shell command */
 
+/* ------------------------------------------------------------------ time */
+
+/* Wall time. A board with its own source (internet, host OS) sets it as
+ * authoritative; others take it from the deck link. tz is minutes east of UTC. */
+void deck_time_set(uint32_t unix_s, int16_t tz_offset_min, bool authoritative);
+bool deck_time_get(uint32_t *unix_s, int16_t *tz_offset_min); /* false if unknown */
+bool deck_time_authoritative(void);
+bool deck_time_format(char *buf, size_t len); /* "2026-12-26 11:49:00 UTC+7" */
+void deck_time_init(void);                     /* registers the "date" command */
+
 /* --------------------------------------------------------------- console */
 
 /* While set, console output is also passed to fn (the deck link uses this to
@@ -100,7 +110,7 @@ typedef struct {
 void deck_shell_init(void);
 /* Boards and apps can add commands (up to DECK_SHELL_MAX_EXTRA tables).
  * The table must stay valid for the life of the program. */
-#define DECK_SHELL_MAX_EXTRA 8
+#define DECK_SHELL_MAX_EXTRA 12
 int deck_shell_register(const deck_cmd_t *cmds, size_t count);
 void deck_shell_feed(int c);          /* one character of console input */
 void deck_shell_exec(char *line);     /* run one command line (modified in place) */
