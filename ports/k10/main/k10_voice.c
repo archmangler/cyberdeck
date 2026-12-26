@@ -41,7 +41,7 @@ typedef struct {
     const char *app;
 } voice_cmd_t;
 
-enum { CMD_HOME = 1, CMD_CAMERA, CMD_METER, CMD_NETWORK, CMD_SYSINFO, CMD_LIGHTLAB, CMD_LIGHTS_ON, CMD_LIGHTS_OFF, CMD_HELP, CMD_LINK_OPEN, CMD_LINK_CLOSE };
+enum { CMD_HOME = 1, CMD_CAMERA, CMD_METER, CMD_NETWORK, CMD_SYSINFO, CMD_LIGHTLAB, CMD_LIGHTS_ON, CMD_LIGHTS_OFF, CMD_HELP, CMD_LINK_OPEN, CMD_LINK_CLOSE, CMD_REBOOT };
 
 static const voice_cmd_t cmds[] = {
     {CMD_HOME, "go home", "launcher"},
@@ -58,16 +58,9 @@ static const voice_cmd_t cmds[] = {
     {CMD_LIGHTS_ON, "turn on the lights", NULL},
     {CMD_LIGHTS_OFF, "lights off", NULL},
     {CMD_LIGHTS_OFF, "turn off the lights", NULL},
-    /* longer phrases than the rest: "open link" alone is close to "open light lab" */
-    {CMD_LINK_OPEN, "open link", NULL},
-    {CMD_LINK_OPEN, "open the link", NULL},
-    {CMD_LINK_OPEN, "start the link", NULL},
-    {CMD_LINK_OPEN, "enable the link", NULL},
-    {CMD_LINK_OPEN, "connect to the mac", NULL},
-    {CMD_LINK_CLOSE, "terminate link", NULL},
-    {CMD_LINK_CLOSE, "terminate the link", NULL},
-    {CMD_LINK_CLOSE, "close the link", NULL},
-    {CMD_LINK_CLOSE, "stop the link", NULL},
+    {CMD_LINK_OPEN, "connect", NULL},
+    {CMD_LINK_CLOSE, "disconnect", NULL},
+    {CMD_REBOOT, "reboot", NULL},
     {CMD_HELP, "show commands", "voice"},
     {CMD_HELP, "what can you do", "voice"},
 };
@@ -306,6 +299,10 @@ void k10_voice_poll(void)
             deck_app_home(); /* so the address shows on the screen */
         }
         k10_link_set_tcp(m.id == CMD_LINK_OPEN);
+    } else if (m.id == CMD_REBOOT) {
+        deck_puts("voice: rebooting...\r\n");
+        k10_screen_refresh();
+        deck_port_reboot();
     }
     deck_event_post(DECK_EV_KEYWORD, 1, (uint16_t)m.id); /* for the app in front */
 }
