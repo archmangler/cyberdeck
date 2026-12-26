@@ -133,8 +133,10 @@ Voice control runs in the background in every app, entirely on the K10
 commands; no network). Say "Computer", wait for the magenta LED, then say
 one of: "go home", "open camera", "open sound meter", "open network",
 "system info", "open light lab", "lights on", "lights off", "connect" (turns on the deck link over Wi-Fi
-and shows the address to connect to), "disconnect", "reboot", "show
-commands". `voice commands`
+and shows the address to connect to), "disconnect", "reboot", "remote",
+"local", "show commands". The speaker answers: a short beep when it hears
+"Computer", a rising pair when a command worked, a falling pair when it
+failed or wasn't understood. `voice commands`
 lists every accepted phrase. Results also reach the app in front as `DECK_EV_KEYWORD`
 events (source 1; arg 0 = wake word, otherwise the command number), so an
 app can add its own reactions. The command list is in
@@ -172,6 +174,7 @@ a USB-serial adapter. The protocol lives in the portable core
 (`core/include/deck_link.h`), so every port gets it. It carries:
 
 - **hello**: who is on the other end (board and DeckOS version)
+- **intents**: portable actions such as `open sysinfo`, with an OK/failed answer
 - **events**: by default the K10's voice and clap events (`DECK_EV_KEYWORD`),
   so the K10 can be the deck's voice front end. Events from the peer arrive
   with `DECK_SRC_REMOTE` set in their source.
@@ -188,6 +191,7 @@ newer boards can add types without breaking older ones.
 | --- | --- |
 | `link` | status: transport, peer, round-trip time, peer telemetry, counters |
 | `link run <command>` | run a command on the peer, e.g. `link run sysinfo`, `link run led 1 on` |
+| `link do <intent>` | ask the peer to run an intent, e.g. `link do open sysinfo` |
 | `link fwd keyword\|all\|off` | which local events go to the peer |
 | `link send <type> <source> <arg>` | inject an event on the peer (testing) |
 | `link tcp on\|off` | K10: accept a peer on TCP port 7777 (saved) |
@@ -215,6 +219,24 @@ only. Then run `link uart on`. On a Mac with a 3.3 V USB-serial adapter:
 `./build/host/deckos_host --link-serial /dev/cu.usbserial-XXXX`. The P0/P1
 GPIO numbers come from community references, not DFRobot's schematic, so
 if nothing arrives, check them with `link pins`.
+
+### The K10 as the deck's voice front end
+
+Most voice commands are portable **intents** (`home`, `open <app>`,
+`lights on`, `lights off`) that any DeckOS board can run. "Computer,
+remote" sends them over the deck link to the board at the other end;
+"Computer, local" brings them back to the K10. The choice is saved. The
+other board runs the intent and answers, so the K10 beeps "done" or
+"failed" for what happened over there. With no board linked, remote mode
+falls back to the K10 itself. "connect", "disconnect", "reboot", "remote",
+"local" and "show commands" always act on the K10.
+
+Try it with the simulator: "Computer, connect", start
+`./build/host/deckos_host --link <k10-ip>` on the Mac, then "Computer,
+remote" and "Computer, system info": the Mac opens sysinfo and the K10
+beeps "done". "Computer, open camera" fails (the simulator has no camera)
+and the K10 beeps "failed". From any board's shell, `do <intent>` runs an
+intent locally and `link do <intent>` asks the peer.
 
 Security: the link has no password. Anyone who can reach port 7777 can run
 shell commands, so `link tcp` is off by default; turn it on only on a network

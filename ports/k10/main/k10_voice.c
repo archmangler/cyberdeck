@@ -12,7 +12,7 @@
  * over through the FreeRTOS queue.
  *
  * App:   A: listen now (skip the wake word)   B: voice on/off   hold A: home
- * Shell: voice [on|off|commands|listen]  */
+ * Shell: voice [on|off|commands|listen|target local|remote]  */
 #include <string.h>
 
 #include "esp_afe_sr_iface.h"
@@ -28,41 +28,51 @@
 #include "nvs.h"
 
 #include "deck.h"
+#include "deck_link.h"
 #include "deck_port.h"
 #include "k10_board.h"
 
 #define LISTEN_MS 6000 /* how long to wait for a command after the wake word */
 
 /* The commands. Phrases are plain English; MultiNet7 works out the sounds.
- * Several phrases can share an id. `app` opens that app; NULL acts below. */
+ * Several phrases can share an id. `intent` is a portable action (see
+ * deck_intent_run) that runs on this K10 or, in remote mode, on the board
+ * at the other end of the deck link. Commands without one act on the K10
+ * itself, whatever the mode. */
 typedef struct {
     int id;
     const char *phrase;
-    const char *app;
+    const char *intent;
 } voice_cmd_t;
 
-enum { CMD_HOME = 1, CMD_CAMERA, CMD_METER, CMD_NETWORK, CMD_SYSINFO, CMD_LIGHTLAB, CMD_LIGHTS_ON, CMD_LIGHTS_OFF, CMD_HELP, CMD_LINK_OPEN, CMD_LINK_CLOSE, CMD_REBOOT };
+enum {
+    CMD_HOME = 1, CMD_CAMERA, CMD_METER, CMD_NETWORK, CMD_SYSINFO, CMD_LIGHTLAB, CMD_LIGHTS_ON, CMD_LIGHTS_OFF,
+    CMD_HELP, CMD_LINK_OPEN, CMD_LINK_CLOSE, CMD_REBOOT, CMD_REMOTE, CMD_LOCAL
+};
 
 static const voice_cmd_t cmds[] = {
-    {CMD_HOME, "go home", "launcher"},
-    {CMD_HOME, "go back", "launcher"},
-    {CMD_CAMERA, "open camera", "camera"},
-    {CMD_CAMERA, "show camera", "camera"},
-    {CMD_METER, "open sound meter", "listen"},
-    {CMD_NETWORK, "open network", "wifi"},
-    {CMD_NETWORK, "network status", "wifi"},
-    {CMD_SYSINFO, "system info", "sysinfo"},
-    {CMD_SYSINFO, "system status", "sysinfo"},
-    {CMD_LIGHTLAB, "open light lab", "ledlab"},
-    {CMD_LIGHTS_ON, "lights on", NULL},
-    {CMD_LIGHTS_ON, "turn on the lights", NULL},
-    {CMD_LIGHTS_OFF, "lights off", NULL},
-    {CMD_LIGHTS_OFF, "turn off the lights", NULL},
+    {CMD_HOME, "go home", "home"},
+    {CMD_HOME, "go back", "home"},
+    {CMD_CAMERA, "open camera", "open camera"},
+    {CMD_CAMERA, "show camera", "open camera"},
+    {CMD_METER, "open sound meter", "open listen"},
+    {CMD_NETWORK, "open network", "open wifi"},
+    {CMD_NETWORK, "network status", "open wifi"},
+    {CMD_SYSINFO, "system info", "open sysinfo"},
+    {CMD_SYSINFO, "system status", "open sysinfo"},
+    {CMD_LIGHTLAB, "open light lab", "open ledlab"},
+    {CMD_LIGHTS_ON, "lights on", "lights on"},
+    {CMD_LIGHTS_ON, "turn on the lights", "lights on"},
+    {CMD_LIGHTS_OFF, "lights off", "lights off"},
+    {CMD_LIGHTS_OFF, "turn off the lights", "lights off"},
+    /* always the K10's own */
     {CMD_LINK_OPEN, "connect", NULL},
     {CMD_LINK_CLOSE, "disconnect", NULL},
     {CMD_REBOOT, "reboot", NULL},
-    {CMD_HELP, "show commands", "voice"},
-    {CMD_HELP, "what can you do", "voice"},
+    {CMD_REMOTE, "remote", NULL},
+    {CMD_LOCAL, "local", NULL},
+    {CMD_HELP, "show commands", NULL},
+    {CMD_HELP, "what can you do", NULL},
 };
 #define NCMDS (sizeof cmds / sizeof cmds[0])
 
@@ -86,6 +96,10 @@ static bool ready;
 static char status[48] = "not started";
 static char last_heard[40] = "-";
 static uint32_t wakes, heard;
+static bool remote_mode;          /* send intents to the link peer */
+static bool ack_pending;
+static uint32_t ack_deadline_ms;
+#define ACK_TIMEOUT_MS 1500u
 
 /* ------------------------------------------------- audio side (tasks) */
 
@@ -154,22 +168,22 @@ static void voice_task(void *arg)
 
 /* ------------------------------------------------------------- setup */
 
-static bool load_enabled(void)
+static bool load_flag(const char *key, bool dflt)
 {
     nvs_handle_t h;
-    uint8_t v = 1; /* on unless turned off */
+    uint8_t v = dflt;
     if (nvs_open("deck", NVS_READONLY, &h) == ESP_OK) {
-        nvs_get_u8(h, "voice", &v);
+        nvs_get_u8(h, key, &v);
         nvs_close(h);
     }
     return v != 0;
 }
 
-static void save_enabled(bool on)
+static void save_flag(const char *key, bool on)
 {
     nvs_handle_t h;
     if (nvs_open("deck", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_u8(h, "voice", on ? 1 : 0);
+        nvs_set_u8(h, key, on ? 1 : 0);
         nvs_commit(h);
         nvs_close(h);
     }
@@ -244,13 +258,6 @@ static bool voice_start(void)
 
 /* ------------------------------------------------- main loop side */
 
-static void lights(bool on)
-{
-    for (unsigned i = 0; i < deck_port_led_count(); i++) {
-        deck_port_led_set(i, on);
-    }
-}
-
 static const voice_cmd_t *find_cmd(int id)
 {
     for (size_t i = 0; i < NCMDS; i++) {
@@ -261,21 +268,98 @@ static const voice_cmd_t *find_cmd(int id)
     return NULL;
 }
 
+static void set_remote(bool on)
+{
+    remote_mode = on;
+    save_flag("voice_tgt", on);
+    deck_printf("voice: controls %s\r\n", on ? "the linked board" : "this K10");
+}
+
+/* The peer's answer to an intent we sent. */
+static void on_ack(bool ok, const char *msg)
+{
+    if (!ack_pending) {
+        return;
+    }
+    ack_pending = false;
+    k10_audio_tone(ok ? K10_TONE_OK : K10_TONE_FAIL);
+    deck_printf("voice: %s: %s\r\n", ok ? "peer did it" : "peer failed", msg);
+}
+
+static void run_intent(const voice_cmd_t *c)
+{
+    const deck_link_status_t *ls = deck_link_status();
+    if (remote_mode && ls->up) {
+        if (deck_link_send_intent(c->intent)) {
+            ack_pending = true;
+            ack_deadline_ms = deck_port_millis() + ACK_TIMEOUT_MS;
+            deck_printf("voice: '%s' -> %s\r\n", c->intent, ls->peer_board);
+            return;
+        }
+    }
+    if (remote_mode) {
+        deck_puts("voice: no linked board, doing it here\r\n");
+    }
+    char msg[64];
+    bool ok = deck_intent_run(c->intent, msg, sizeof msg);
+    k10_audio_tone(ok ? K10_TONE_OK : K10_TONE_FAIL);
+    if (!ok) {
+        deck_printf("voice: %s\r\n", msg);
+    }
+    deck_event_post(DECK_EV_KEYWORD, DECK_SRC_VOICE, (uint32_t)c->id); /* for the app in front */
+}
+
+static void run_local(const voice_cmd_t *c)
+{
+    switch (c->id) {
+    case CMD_LINK_OPEN:
+    case CMD_LINK_CLOSE:
+        if (k10_screen_claimed()) {
+            deck_app_home(); /* so the address shows on the screen */
+        }
+        k10_link_set_tcp(c->id == CMD_LINK_OPEN);
+        break;
+    case CMD_REBOOT:
+        deck_puts("voice: rebooting...\r\n");
+        k10_audio_tone(K10_TONE_OK);
+        vTaskDelay(pdMS_TO_TICKS(250)); /* let the tone play */
+        deck_port_reboot();
+        break;
+    case CMD_REMOTE:
+    case CMD_LOCAL:
+        set_remote(c->id == CMD_REMOTE);
+        break;
+    case CMD_HELP:
+        deck_app_switch("voice");
+        break;
+    default:
+        return;
+    }
+    k10_audio_tone(K10_TONE_OK);
+}
+
 void k10_voice_poll(void)
 {
+    if (ack_pending && (int32_t)(deck_port_millis() - ack_deadline_ms) >= 0) {
+        ack_pending = false;
+        k10_audio_tone(K10_TONE_FAIL);
+        deck_puts("voice: no answer from the linked board\r\n");
+    }
     voice_msg_t m;
     if (!ready || xQueueReceive(results, &m, 0) != pdTRUE) {
         return;
     }
     if (m.kind == MSG_WAKE) {
         wakes++;
+        k10_audio_tone(K10_TONE_WAKE);
         deck_port_led_set(2, true); /* magenta: listening */
         deck_puts("voice: listening...\r\n");
-        deck_event_post(DECK_EV_KEYWORD, 1, 0);
+        deck_event_post(DECK_EV_KEYWORD, DECK_SRC_VOICE, 0);
         return;
     }
     deck_port_led_set(2, false);
     if (m.kind == MSG_TIMEOUT) {
+        k10_audio_tone(K10_TONE_FAIL);
         deck_puts("voice: didn't catch that\r\n");
         return;
     }
@@ -286,25 +370,11 @@ void k10_voice_poll(void)
     heard++;
     snprintf(last_heard, sizeof last_heard, "%s", c->phrase);
     deck_printf("voice: \"%s\" (%d%%)\r\n", c->phrase, (int)(m.prob * 100));
-    if (c->app != NULL) {
-        if (strcmp(c->app, "launcher") == 0) {
-            deck_app_home();
-        } else if (deck_app_current() != deck_app_find(c->app)) {
-            deck_app_switch(c->app);
-        }
-    } else if (m.id == CMD_LIGHTS_ON || m.id == CMD_LIGHTS_OFF) {
-        lights(m.id == CMD_LIGHTS_ON);
-    } else if (m.id == CMD_LINK_OPEN || m.id == CMD_LINK_CLOSE) {
-        if (k10_screen_claimed()) {
-            deck_app_home(); /* so the address shows on the screen */
-        }
-        k10_link_set_tcp(m.id == CMD_LINK_OPEN);
-    } else if (m.id == CMD_REBOOT) {
-        deck_puts("voice: rebooting...\r\n");
-        k10_screen_refresh();
-        deck_port_reboot();
+    if (c->intent != NULL) {
+        run_intent(c);
+    } else {
+        run_local(c);
     }
-    deck_event_post(DECK_EV_KEYWORD, 1, (uint16_t)m.id); /* for the app in front */
 }
 
 /* ------------------------------------------------------- app + shell */
@@ -329,7 +399,8 @@ static void print_all_phrases(void)
 
 static void print_status(void)
 {
-    deck_printf("voice: %s, %s\r\n", enabled ? "on" : "off", status);
+    deck_printf("voice: %s, %s\r\n controls: %s\r\n", enabled ? "on" : "off", status,
+                remote_mode ? "linked board (remote)" : "this K10 (local)");
     deck_printf(" wakes %lu, heard %lu\r\n last: %s\r\n", (unsigned long)wakes, (unsigned long)heard, last_heard);
 }
 
@@ -340,7 +411,7 @@ static void set_enabled(bool on)
         return;
     }
     enabled = on;
-    save_enabled(on);
+    save_flag("voice", on);
 }
 
 static void cmd_voice(int argc, char **argv)
@@ -353,22 +424,26 @@ static void cmd_voice(int argc, char **argv)
         deck_puts("say \"Computer\", then any of:\r\n");
         print_all_phrases();
         return;
+    } else if (argc == 3 && strcmp(argv[1], "target") == 0) {
+        set_remote(strcmp(argv[2], "remote") == 0 || strcmp(argv[2], "peer") == 0);
     } else if (argc == 2 && strcmp(argv[1], "listen") == 0) {
         force_listen = enabled;
     } else if (argc != 1) {
-        deck_puts("usage: voice [on|off|commands|listen]\r\n");
+        deck_puts("usage: voice [on|off|commands|listen|target local|remote]\r\n");
         return;
     }
     print_status();
 }
 
 static const deck_cmd_t voice_cmds[] = {
-    {"voice", "voice control: voice [on|off|commands|listen]", cmd_voice},
+    {"voice", "voice control: voice [on|off|commands|listen|target local|remote]", cmd_voice},
 };
 
 static int init(void)
 {
-    enabled = load_enabled();
+    enabled = load_flag("voice", true);
+    remote_mode = load_flag("voice_tgt", false);
+    deck_link_set_intent_ack_handler(on_ack);
     if (enabled && !voice_start()) {
         enabled = false;
         deck_printf("voice: %s\r\n", status);

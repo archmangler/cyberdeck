@@ -19,6 +19,8 @@ static bool waiting_output; /* we sent a CMD and are printing its output */
 static bool got_output;     /* ...and some has arrived */
 
 static bool (*port_cmd)(int argc, char **argv);
+static void (*intent_ack)(bool ok, const char *msg);
+static uint8_t intent_id;
 
 static uint8_t rx_buf[DECK_LINK_MAX_WIRE];
 static size_t rx_len;
@@ -300,6 +302,37 @@ static void handle_frame(const uint8_t *f, size_t len, uint32_t now)
             }
         }
         break;
+    case DECK_LINK_INTENT:
+        if (n >= 2) {
+            char intent[64], msg[80];
+            size_t take = n - 1 < sizeof intent - 1 ? n - 1 : sizeof intent - 1;
+            memcpy(intent, p + 1, take);
+            intent[take] = '\0';
+            bool ok = deck_intent_run(intent, msg, sizeof msg);
+            deck_printf("\r\nlink: %s asks '%s': %s\r\n", st.peer_board[0] ? st.peer_board : "peer", intent, msg);
+            uint8_t ack[2 + 80];
+            size_t ml = strlen(msg);
+            ack[0] = p[0];
+            ack[1] = ok ? 1 : 0;
+            memcpy(ack + 2, msg, ml);
+            deck_link_send(DECK_LINK_INTENT_ACK, ack, 2 + ml);
+            deck_shell_prompt();
+        }
+        break;
+    case DECK_LINK_INTENT_ACK:
+        if (n >= 2) {
+            char msg[80];
+            size_t take = n - 2 < sizeof msg - 1 ? n - 2 : sizeof msg - 1;
+            memcpy(msg, p + 2, take);
+            msg[take] = '\0';
+            if (intent_ack != NULL) {
+                intent_ack(p[1] != 0, msg);
+            } else {
+                deck_printf("\r\nlink: peer %s: %s\r\n", p[1] ? "ok" : "failed", msg);
+                deck_shell_prompt();
+            }
+        }
+        break;
     case DECK_LINK_TELEM: {
         size_t take = n < sizeof st.peer_telem - 1 ? n : sizeof st.peer_telem - 1;
         memcpy(st.peer_telem, p, take);
@@ -422,6 +455,20 @@ bool deck_link_run(const char *cmdline)
     return waiting_output;
 }
 
+bool deck_link_send_intent(const char *intent)
+{
+    uint8_t p[1 + 63];
+    size_t n = strlen(intent);
+    if (!st.up || n == 0 || n > sizeof p - 1) {
+        return false;
+    }
+    p[0] = ++intent_id;
+    memcpy(p + 1, intent, n);
+    return deck_link_send(DECK_LINK_INTENT, p, 1 + n);
+}
+
+void deck_link_set_intent_ack_handler(void (*handler)(bool ok, const char *msg)) { intent_ack = handler; }
+
 void deck_link_set_port_cmd(bool (*handler)(int argc, char **argv)) { port_cmd = handler; }
 void deck_link_set_forward(uint32_t mask) { fwd_mask = mask; }
 uint32_t deck_link_forward(void) { return fwd_mask; }
@@ -476,6 +523,15 @@ static void cmd_link(int argc, char **argv)
         if (!deck_link_run(line)) {
             deck_puts(in_remote_cmd ? "link: can't relay from a remote command\r\n" : "link: not connected\r\n");
         }
+    } else if (strcmp(argv[1], "do") == 0 && argc >= 3) {
+        char intent[64];
+        size_t o = 0;
+        for (int i = 2; i < argc && o < sizeof intent - 1; i++) {
+            o += (size_t)snprintf(intent + o, sizeof intent - o, i > 2 ? " %s" : "%s", argv[i]);
+        }
+        if (!deck_link_send_intent(intent)) {
+            deck_puts("link: not connected\r\n");
+        }
     } else if (strcmp(argv[1], "fwd") == 0 && argc == 3) {
         if (strcmp(argv[2], "all") == 0) {
             fwd_mask = DECK_LINK_FWD_ALL;
@@ -498,7 +554,7 @@ static void cmd_link(int argc, char **argv)
             deck_puts("link: not connected\r\n");
         }
     } else if (port_cmd == NULL || !port_cmd(argc, argv)) {
-        deck_puts("usage: link [run <cmd> | fwd keyword|all|off | send <type> <src> <arg>]\r\n");
+        deck_puts("usage: link [run <cmd> | do <intent> | fwd keyword|all|off | send <type> <src> <arg>]\r\n");
     }
 }
 

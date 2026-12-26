@@ -65,6 +65,15 @@ const deck_app_t *deck_app_current(void);
 int deck_app_switch(const char *name); /* 0 on success, -1 if unknown */
 void deck_app_home(void);              /* back to the first app (the launcher) */
 
+/* --------------------------------------------------------------- intents */
+
+/* Board-independent actions, e.g. from voice: "home", "open <app>",
+ * "lights on", "lights off". Returns true on success; msg (may be NULL)
+ * gets a short human-readable result. The deck link runs a peer's intents
+ * with this. */
+bool deck_intent_run(const char *intent, char *msg, size_t msg_len);
+void deck_intent_init(void); /* registers the "do" shell command */
+
 /* --------------------------------------------------------------- console */
 
 /* While set, console output is also passed to fn (the deck link uses this to

@@ -61,6 +61,8 @@ typedef enum {
     DECK_LINK_OUT = 6,   /* console output of a CMD (text chunk) */
     DECK_LINK_DONE = 7,  /* end of a CMD's output */
     DECK_LINK_TELEM = 8, /* "key=value key=value" text */
+    DECK_LINK_INTENT = 9,     /* u8 id, intent text: run with deck_intent_run() */
+    DECK_LINK_INTENT_ACK = 10 /* u8 id, u8 ok, result text */
 } deck_link_type_t;
 
 /* Which local events go to the peer (deck_link_set_forward). */
@@ -98,6 +100,11 @@ void deck_link_set_port_cmd(bool (*handler)(int argc, char **argv));
 bool deck_link_send(uint8_t type, const void *payload, size_t len);
 bool deck_link_send_event(uint16_t type, uint16_t source, uint32_t arg);
 bool deck_link_run(const char *cmdline); /* run a shell command on the peer */
+
+/* Ask the peer to run an intent. The answer arrives through the handler
+ * (ok, the peer's result text). Returns false if the link is down. */
+bool deck_link_send_intent(const char *intent);
+void deck_link_set_intent_ack_handler(void (*handler)(bool ok, const char *msg));
 void deck_link_set_forward(uint32_t mask);
 uint32_t deck_link_forward(void);
 const deck_link_status_t *deck_link_status(void);

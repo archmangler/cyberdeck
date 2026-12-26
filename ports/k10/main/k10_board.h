@@ -68,6 +68,8 @@ typedef void (*k10_audio_sink_t)(const int16_t *stereo, size_t frames);
 bool k10_audio_start(void);
 int k10_audio_level_db10(void); /* dBFS x10 of the last 20 ms */
 void k10_audio_set_sink(k10_audio_sink_t fn);
+typedef enum { K10_TONE_WAKE, K10_TONE_OK, K10_TONE_FAIL, K10_TONE_SENT } k10_tone_t;
+void k10_audio_tone(k10_tone_t tone); /* short beeps on the speaker, never blocks */
 
 /* k10_link.c: deck link over TCP 7777 and UART1 on the edge connector */
 void k10_link_init(void);

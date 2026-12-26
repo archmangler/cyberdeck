@@ -222,6 +222,26 @@ static int count_of(const char *hay, const char *needle)
     return c;
 }
 
+static int intent_ok;
+static char intent_msg[80];
+static void on_intent_ack(bool ok, const char *msg)
+{
+    intent_ok = ok;
+    snprintf(intent_msg, sizeof intent_msg, "%s", msg);
+}
+
+static void test_intents(void)
+{
+    char msg[64];
+    deck_app_home();
+    CHECK(deck_intent_run("open other", msg, sizeof msg) && deck_app_current() == &app_b);
+    CHECK(deck_intent_run("home", msg, sizeof msg) && deck_app_current() == &app_a);
+    CHECK(!deck_intent_run("open nope", msg, sizeof msg) && strstr(msg, "nope") != NULL);
+    CHECK(deck_intent_run("lights on", msg, sizeof msg) && leds[0] && leds[3]);
+    CHECK(deck_intent_run("lights off", NULL, 0) && !leds[0] && !leds[3]);
+    CHECK(!deck_intent_run("dance", msg, sizeof msg));
+}
+
 static void test_link_framing(void)
 {
     CHECK(deck_link_crc16((const uint8_t *)"123456789", 9) == 0x29B1);
@@ -297,6 +317,20 @@ static void test_link_session(void)
     wire_deliver();
     CHECK(count_of(out, DECK_VERSION) >= 2); /* printed by the peer and relayed to us */
 
+    /* intents: run on the peer, answer comes back */
+    intent_ok = -1;
+    deck_link_set_intent_ack_handler(on_intent_ack);
+    CHECK(deck_link_send_intent("open other"));
+    wire_deliver(); /* peer runs it */
+    CHECK(deck_app_current() == &app_b);
+    wire_deliver(); /* ack */
+    CHECK(intent_ok == 1 && strstr(intent_msg, "other") != NULL);
+    CHECK(deck_link_send_intent("open nothing"));
+    wire_deliver();
+    wire_deliver();
+    CHECK(intent_ok == 0 && strstr(intent_msg, "no app") != NULL);
+    deck_app_home();
+
     /* telemetry and ping */
     fake_ms += DECK_LINK_TELEM_MS;
     deck_link_tick(fake_ms);
@@ -320,6 +354,7 @@ int main(void)
     test_shell();
     test_shell_register();
     test_telemetry();
+    test_intents();
     test_link_framing();
     test_link_session();
     printf("%d checks, %d failed\n", checks, failures);
