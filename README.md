@@ -157,6 +157,8 @@ ls /dev/tty.usbmodem*
 screen /dev/tty.usbmodemXXXX 115200    # quit: Ctrl-A then K
 ```
 
+Quit the simulator with `reboot`.
+
 Press the black reset button to see the boot banner. Try `apps`,
 `run ledlab`, press the blue USER button to change patterns, hold it to go
 home, then `stats`.

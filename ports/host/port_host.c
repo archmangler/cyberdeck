@@ -16,6 +16,7 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -62,8 +63,9 @@ int deck_port_getc(void)
     if (n == 1) {
         return c;
     }
-    if (n == 0) {
-        input_done = true; /* EOF */
+    if (n == 0 && !raw_mode) {
+        input_done = true; /* end of piped input. In raw terminal mode (VMIN=0)
+                              read() also returns 0 when no key is waiting. */
     }
     return -1;
 }
@@ -288,6 +290,7 @@ int main(int argc, char **argv)
 {
     start_us = now_us();
     parse_args(argc, argv);
+    signal(SIGPIPE, SIG_IGN); /* a peer that hangs up must not kill the simulator */
     if (isatty(STDIN_FILENO)) {
         struct termios t;
         tcgetattr(STDIN_FILENO, &saved);
