@@ -273,6 +273,8 @@ void k10_net_poll(void)
     }
 }
 
+bool k10_wifi_connected(void) { return connected; }
+
 int k10_net_getc(void)
 {
     if (rx_tail == rx_head) {

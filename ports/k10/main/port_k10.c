@@ -112,6 +112,7 @@ void deck_port_poll(void)
     k10_screen_refresh();
     k10_net_poll();
     k10_voice_poll();
+    k10_link_poll();
 
     if (now - last_poll < KEY_POLL_MS) {
         return; /* keys sit behind I2C: poll at 100 Hz, not every loop */
@@ -154,6 +155,7 @@ void app_main(void)
     k10_io_init();
     k10_screen_init();
 
+    k10_link_init();
     deck_init();
     for (;;) {
         deck_step();

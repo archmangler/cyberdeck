@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "deck.h"
+#include "deck_link.h"
 #include "deck_port.h"
 
 static int failures, checks;
@@ -192,6 +193,125 @@ static void test_telemetry(void)
     CHECK(deck_stats.loops_per_sec == 50);
 }
 
+/* ------------------------------------------------------------ link */
+/* The wire loops back to the same board: we talk to ourselves. */
+static uint8_t wire[4096];
+static size_t wire_len;
+static void wire_write(const uint8_t *d, size_t n, void *ctx)
+{
+    (void)ctx;
+    if (wire_len + n <= sizeof wire) {
+        memcpy(wire + wire_len, d, n);
+        wire_len += n;
+    }
+}
+static void wire_deliver(void)
+{
+    static uint8_t copy[sizeof wire];
+    size_t n = wire_len;
+    memcpy(copy, wire, n);
+    wire_len = 0; /* replies written while handling land in the fresh buffer */
+    deck_link_rx(copy, n);
+}
+static int count_of(const char *hay, const char *needle)
+{
+    int c = 0;
+    for (const char *p = strstr(hay, needle); p != NULL; p = strstr(p + 1, needle)) {
+        c++;
+    }
+    return c;
+}
+
+static void test_link_framing(void)
+{
+    CHECK(deck_link_crc16((const uint8_t *)"123456789", 9) == 0x29B1);
+
+    uint8_t in[300], enc[320], dec[300];
+    for (int i = 0; i < 300; i++) {
+        in[i] = (uint8_t)(i % 7 == 0 ? 0 : i); /* zeros and a run longer than 254 bytes */
+    }
+    size_t e = deck_link_cobs_encode(in, 300, enc, sizeof enc);
+    CHECK(e > 300 && memchr(enc, 0, e) == NULL);
+    CHECK(deck_link_cobs_decode(enc, e, dec, sizeof dec) == 300 && memcmp(in, dec, 300) == 0);
+    uint8_t run[260];
+    memset(run, 0x55, sizeof run);
+    e = deck_link_cobs_encode(run, sizeof run, enc, sizeof enc);
+    CHECK(deck_link_cobs_decode(enc, e, dec, sizeof dec) == sizeof run && memcmp(run, dec, sizeof run) == 0);
+    CHECK(deck_link_cobs_encode(in, 300, enc, 100) == 0); /* too small */
+}
+
+static void test_link_session(void)
+{
+    deck_event_t ev;
+    while (deck_event_pop(&ev)) {
+    }
+    fake_ms = 50000;
+    wire_len = 0;
+    deck_link_attach(wire_write, NULL, "loop");
+    CHECK(deck_link_status()->attached && !deck_link_status()->up);
+    deck_link_tick(fake_ms); /* sends hello */
+    CHECK(wire_len > 0 && wire[wire_len - 1] == 0);
+    clear_out();
+    wire_deliver();
+    CHECK(deck_link_status()->up);
+    CHECK(strcmp(deck_link_status()->peer_board, "test") == 0);
+    CHECK(strcmp(deck_link_status()->peer_version, DECK_VERSION) == 0);
+    CHECK(strstr(out, "link: up") != NULL);
+    deck_link_tick(fake_ms); /* hello reply, first ping and telemetry */
+    wire_deliver();
+    wire_deliver(); /* pong */
+    wire_deliver();
+    CHECK(wire_len == 0);
+
+    /* a corrupted frame is counted and dropped */
+    uint32_t errs = deck_link_status()->rx_errors, frames = deck_link_status()->rx_frames;
+    deck_link_send_event(DECK_EV_USER, 3, 4);
+    wire[1] ^= 0x40;
+    wire_deliver();
+    CHECK(deck_link_status()->rx_errors == errs + 1 && deck_link_status()->rx_frames == frames);
+    CHECK(!deck_event_pop(&ev));
+
+    /* keyword events are forwarded and arrive marked remote; buttons are not */
+    deck_event_t kw = {DECK_EV_KEYWORD, DECK_SRC_VOICE, 5, 0};
+    deck_event_t btn = {DECK_EV_BUTTON, 0, 0, 0};
+    deck_link_on_event(&btn);
+    CHECK(wire_len == 0);
+    deck_link_on_event(&kw);
+    wire_deliver();
+    CHECK(deck_event_pop(&ev) && ev.type == DECK_EV_KEYWORD && ev.source == (DECK_SRC_VOICE | DECK_SRC_REMOTE) &&
+          ev.arg == 5);
+    deck_event_t again = ev; /* a remote event is never sent back */
+    deck_link_on_event(&again);
+    CHECK(wire_len == 0);
+
+    /* remote command: runs on the peer, output comes back */
+    leds[3] = false;
+    clear_out();
+    CHECK(deck_link_run("led 3 on"));
+    wire_deliver(); /* peer runs it */
+    CHECK(leds[3]);
+    wire_deliver(); /* OUT/DONE back */
+    clear_out();
+    CHECK(deck_link_run("version"));
+    wire_deliver();
+    wire_deliver();
+    CHECK(count_of(out, DECK_VERSION) >= 2); /* printed by the peer and relayed to us */
+
+    /* telemetry and ping */
+    fake_ms += DECK_LINK_TELEM_MS;
+    deck_link_tick(fake_ms);
+    wire_deliver();
+    wire_deliver();
+    CHECK(strstr(deck_link_status()->peer_telem, "app=") != NULL);
+
+    /* silence: the link drops */
+    fake_ms += DECK_LINK_TIMEOUT_MS + 1;
+    deck_link_tick(fake_ms);
+    CHECK(!deck_link_status()->up);
+    deck_link_detach();
+    CHECK(!deck_link_status()->attached);
+}
+
 int main(void)
 {
     test_event_queue();
@@ -200,6 +320,8 @@ int main(void)
     test_shell();
     test_shell_register();
     test_telemetry();
+    test_link_framing();
+    test_link_session();
     printf("%d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

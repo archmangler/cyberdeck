@@ -1,4 +1,5 @@
 #include "deck.h"
+#include "deck_link.h"
 #include "deck_port.h"
 
 static void banner(void)
@@ -17,6 +18,7 @@ void deck_init(void)
 {
     deck_event_reset();
     banner();
+    deck_link_init();
     deck_apps_init();
     deck_shell_init();
     deck_app_home();
@@ -39,6 +41,7 @@ void deck_step(void)
     deck_event_t ev;
     while (deck_event_pop(&ev)) {
         busy = true;
+        deck_link_on_event(&ev);
         const deck_app_t *app = deck_app_current();
         /* Long press of button 0 is "home", except in the launcher itself,
          * which uses it to open the selected app. */
@@ -63,6 +66,7 @@ void deck_step(void)
     }
 
     deck_telemetry_tick(now);
+    deck_link_tick(now);
 
     if (!busy) {
         deck_port_idle();

@@ -13,11 +13,12 @@ Plan and background: see the project doc "AI cyberdeck on the STM32N6570-DK: pla
 ```
 core/include/deck.h       DeckOS API: events, apps, shell, telemetry, main loop
 core/include/deck_port.h  what a board must provide (console, LEDs, button, time)
+core/include/deck_link.h  deck link: board-to-board protocol (events, remote commands, telemetry)
 core/src/                 the portable core (no hardware code)
 apps/                     launcher, sysinfo, ledlab, and the app table (apps.c)
-ports/host/               runs DeckOS in a macOS or Linux terminal
+ports/host/               runs DeckOS in a macOS or Linux terminal (link over TCP or serial)
 ports/h573i_dk/           STM32H573I-DK firmware (clock, BSP, UART console)
-ports/k10/                UNIHIKER K10 firmware (ESP-IDF; USB + telnet console, LCD, camera, mic, Wi-Fi apps)
+ports/k10/                UNIHIKER K10 firmware (ESP-IDF; USB + telnet console, LCD, camera, mic, voice, Wi-Fi, link)
 tests/test_core.c         host unit tests for the core
 tools/fetch_vendor.sh     fetches the parts of ST's STM32CubeH5 the firmware needs
 ```
@@ -160,12 +161,66 @@ Press the black reset button to see the boot banner. Try `apps`,
 `run ledlab`, press the blue USER button to change patterns, hold it to go
 home, then `stats`.
 
+## Deck link: boards talking to each other
+
+The deck link joins two DeckOS boards over any byte stream: a UART, TCP or
+a USB-serial adapter. The protocol lives in the portable core
+(`core/include/deck_link.h`), so every port gets it. It carries:
+
+- **hello**: who is on the other end (board and DeckOS version)
+- **events**: by default the K10's voice and clap events (`DECK_EV_KEYWORD`),
+  so the K10 can be the deck's voice front end. Events from the peer arrive
+  with `DECK_SRC_REMOTE` set in their source.
+- **commands**: `link run <command>` runs a shell command on the peer and
+  prints its output here
+- **telemetry**: the peer's uptime, loop rate and front app, every 5 s
+- **ping**: keepalive (the link drops after 6 s of silence) and round-trip time
+
+Frames are COBS-encoded with a CRC-16 and end in a zero byte, so a receiver
+resynchronises by itself after noise. Unknown message types are ignored, so
+newer boards can add types without breaking older ones.
+
+| Command | |
+| --- | --- |
+| `link` | status: transport, peer, round-trip time, peer telemetry, counters |
+| `link run <command>` | run a command on the peer, e.g. `link run sysinfo`, `link run led 1 on` |
+| `link fwd keyword\|all\|off` | which local events go to the peer |
+| `link send <type> <source> <arg>` | inject an event on the peer (testing) |
+| `link tcp on\|off` | K10: accept a peer on TCP port 7777 (saved) |
+| `link uart on\|off` | K10: UART1 on the edge connector (saved) |
+| `link pins <tx> <rx>` | K10: UART GPIOs, default TX = P0 (GPIO1), RX = P1 (GPIO2) |
+
+**Try it from your Mac over Wi-Fi.** On the K10 run `wifi` to see its IP
+address, then `link tcp on`. On the Mac:
+
+```
+make host
+./build/host/deckos_host --link <k10-ip>
+```
+
+Within a second both sides print `link: up`. Then try `link run sysinfo`,
+or say "Computer, lights on" to the K10 and watch the event arrive on the
+Mac. Two simulators can also talk to each other:
+`./build/host/deckos_host --link-listen` in one terminal and
+`./build/host/deckos_host --link localhost` in another.
+
+**Wired.** For a UART between boards, connect K10 P0 (TX) to the other
+board's RX, P1 (RX) to its TX, and the grounds together; use 3.3 V logic
+only. Then run `link uart on`. On a Mac with a 3.3 V USB-serial adapter:
+`./build/host/deckos_host --link-serial /dev/cu.usbserial-XXXX`. The P0/P1
+GPIO numbers come from community references, not DFRobot's schematic, so
+if nothing arrives, check them with `link pins`.
+
+Security: the link has no password. Anyone who can reach port 7777 can run
+shell commands, so `link tcp` is off by default; turn it on only on a network
+you trust.
+
 ## Next steps
 
 1. ThreadX plus the 240x240 LCD and touch through LVGL: a real launcher screen.
-2. Ethernet (NetX Duo): the shell over TCP.
+2. H573 and N6 link transports (a USART on the Arduino header), so the K10 joins them over the deck link.
 3. microSD (FileX): settings and logs.
-4. K10: "what is this" on camera frames, and spoken replies through the speaker.
+4. K10 roadmap on top of the link: voice front end for the whole deck, Wi-Fi gateway (time, status page), sensors into telemetry, sentry cam, small on-device vision models, and the physical build.
 5. Port to the STM32N6570-DK: add `ports/n6570_dk/` and the camera and NPU services.
 6. Security co-processor role on the H573: key storage and signed updates.
 

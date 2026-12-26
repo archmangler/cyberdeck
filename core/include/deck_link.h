@@ -1,0 +1,110 @@
+/*
+ * Deck link: how DeckOS boards talk to each other.
+ *
+ * One board-to-board link over any byte stream (UART, TCP, USB serial).
+ * It carries:
+ *   - hello      who is on the other end (board, DeckOS version)
+ *   - events     DeckOS events, e.g. the K10's voice commands, so one board's
+ *                input can drive another board's apps
+ *   - commands   run a shell command on the peer and get its output back
+ *   - telemetry  the peer's uptime, loop rate and front app, every 5 s
+ *   - ping       keepalive and round-trip time
+ *
+ * Wire format: each frame is COBS-encoded and ends with a 0x00 byte, so a
+ * receiver can always resynchronise at the next zero. Decoded frame:
+ *
+ *   [ver=1][type][seq][payload 0..DECK_LINK_MAX_PAYLOAD][crc16 lo][crc16 hi]
+ *
+ * crc16 is CRC-16/CCITT-FALSE over ver..payload. Multi-byte fields in
+ * payloads are little-endian. Frames with a bad CRC or version are counted
+ * and dropped.
+ *
+ * Ports attach a transport (a write function) and feed received bytes to
+ * deck_link_rx(). The core does the rest from deck_step().
+ *
+ * There is no authentication: anything that can reach the transport can
+ * run shell commands. Keep network transports opt-in and on trusted networks.
+ */
+#ifndef DECK_LINK_H
+#define DECK_LINK_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "deck.h"
+
+#define DECK_LINK_VERSION 1u
+#define DECK_LINK_MAX_PAYLOAD 200u
+#define DECK_LINK_MAX_FRAME (3u + DECK_LINK_MAX_PAYLOAD + 2u)
+#define DECK_LINK_MAX_WIRE (DECK_LINK_MAX_FRAME + DECK_LINK_MAX_FRAME / 254u + 2u)
+
+#define DECK_LINK_HELLO_MS 1000u     /* hello every second until the peer answers */
+#define DECK_LINK_PING_MS 2000u      /* keepalive while up */
+#define DECK_LINK_TIMEOUT_MS 6000u   /* no frames for this long: link down */
+#define DECK_LINK_TELEM_MS 5000u
+
+/* Events that arrive from the peer are posted locally with this bit set in
+ * their source, so apps can tell local and remote input apart. */
+#define DECK_SRC_REMOTE 0x8000u
+
+/* Event sources used across boards (low bits of deck_event_t.source). */
+#define DECK_SRC_VOICE 1u /* DECK_EV_KEYWORD: arg 0 = wake word, n = command n */
+#define DECK_SRC_SOUND 2u /* DECK_EV_KEYWORD: loud sound */
+
+typedef enum {
+    DECK_LINK_HELLO = 1, /* u8 reply flag, "board\0version\0" */
+    DECK_LINK_PING = 2,  /* u32 sender time */
+    DECK_LINK_PONG = 3,  /* the ping's u32, echoed */
+    DECK_LINK_EVENT = 4, /* u16 type, u16 source, u32 arg */
+    DECK_LINK_CMD = 5,   /* shell command line (text, no terminator) */
+    DECK_LINK_OUT = 6,   /* console output of a CMD (text chunk) */
+    DECK_LINK_DONE = 7,  /* end of a CMD's output */
+    DECK_LINK_TELEM = 8, /* "key=value key=value" text */
+} deck_link_type_t;
+
+/* Which local events go to the peer (deck_link_set_forward). */
+#define DECK_LINK_FWD_KEYWORD (1u << DECK_EV_KEYWORD)
+#define DECK_LINK_FWD_BUTTON ((1u << DECK_EV_BUTTON) | (1u << DECK_EV_BUTTON_LONG))
+#define DECK_LINK_FWD_ALL 0xFFFFu
+
+typedef void (*deck_link_write_fn)(const uint8_t *data, size_t len, void *ctx);
+
+typedef struct {
+    bool attached, up;
+    const char *transport;
+    char peer_board[32];
+    char peer_version[12];
+    char peer_telem[96];
+    uint32_t rx_frames, tx_frames, rx_errors, rtt_ms;
+} deck_link_status_t;
+
+/* Transport. Attaching replaces any previous transport. */
+void deck_link_attach(deck_link_write_fn write, void *ctx, const char *transport_name);
+void deck_link_detach(void);
+void deck_link_rx(const uint8_t *data, size_t len); /* feed received bytes */
+
+/* Called by the core: timers from deck_step(), forwarding from event dispatch. */
+void deck_link_tick(uint32_t now_ms);
+void deck_link_on_event(const deck_event_t *ev);
+void deck_link_init(void); /* registers the "link" shell command */
+
+/* A port can add its own "link" subcommands (transport settings). The
+ * handler gets the full argv and returns true if it handled them; it is also
+ * called with argc == 1 after the status lines, to print its settings. */
+void deck_link_set_port_cmd(bool (*handler)(int argc, char **argv));
+
+/* For apps and ports. */
+bool deck_link_send(uint8_t type, const void *payload, size_t len);
+bool deck_link_send_event(uint16_t type, uint16_t source, uint32_t arg);
+bool deck_link_run(const char *cmdline); /* run a shell command on the peer */
+void deck_link_set_forward(uint32_t mask);
+uint32_t deck_link_forward(void);
+const deck_link_status_t *deck_link_status(void);
+
+/* Framing helpers, exposed for tests. Return the output length, 0 on error. */
+size_t deck_link_cobs_encode(const uint8_t *in, size_t len, uint8_t *out, size_t out_max);
+size_t deck_link_cobs_decode(const uint8_t *in, size_t len, uint8_t *out, size_t out_max);
+uint16_t deck_link_crc16(const uint8_t *data, size_t len);
+
+#endif

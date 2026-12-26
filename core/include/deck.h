@@ -67,6 +67,9 @@ void deck_app_home(void);              /* back to the first app (the launcher) *
 
 /* --------------------------------------------------------------- console */
 
+/* While set, console output is also passed to fn (the deck link uses this to
+ * return a remote command's output). */
+void deck_console_set_tee(void (*fn)(const char *s, size_t len));
 void deck_printf(const char *fmt, ...)
 #if defined(__GNUC__)
     __attribute__((format(printf, 1, 2)))
