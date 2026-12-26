@@ -11,6 +11,7 @@
  * The network name and password are kept only in the K10's own flash (NVS).
  * Telnet has no password and is not encrypted: anyone on the same network
  * can use the shell while it is on. Use it on a network you trust. */
+#include <stdio.h>
 #include <string.h>
 
 #include "esp_event.h"
@@ -274,6 +275,16 @@ void k10_net_poll(void)
 }
 
 bool k10_wifi_connected(void) { return connected; }
+
+bool k10_wifi_ip(char *buf, size_t len)
+{
+    esp_netif_ip_info_t ip;
+    if (!connected || sta == NULL || esp_netif_get_ip_info(sta, &ip) != ESP_OK) {
+        return false;
+    }
+    snprintf(buf, len, IPSTR, IP2STR(&ip.ip));
+    return true;
+}
 
 int k10_net_getc(void)
 {

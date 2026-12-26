@@ -132,8 +132,9 @@ Voice control runs in the background in every app, entirely on the K10
 (Espressif's ESP-SR: WakeNet9 "Computer" wake word, MultiNet7 English
 commands; no network). Say "Computer", wait for the magenta LED, then say
 one of: "go home", "open camera", "open sound meter", "open network",
-"system info", "open light lab", "lights on", "lights off", "show
-commands". Results also reach the app in front as `DECK_EV_KEYWORD`
+"system info", "open light lab", "lights on", "lights off", "open link"
+(turns on the deck link over Wi-Fi and shows the address to connect to),
+"terminate link", "show commands". Results also reach the app in front as `DECK_EV_KEYWORD`
 events (source 1; arg 0 = wake word, otherwise the command number), so an
 app can add its own reactions. The command list is in
 `ports/k10/main/k10_voice.c`: add a line, rebuild, and MultiNet7 learns
@@ -192,8 +193,9 @@ newer boards can add types without breaking older ones.
 | `link uart on\|off` | K10: UART1 on the edge connector (saved) |
 | `link pins <tx> <rx>` | K10: UART GPIOs, default TX = P0 (GPIO1), RX = P1 (GPIO2) |
 
-**Try it from your Mac over Wi-Fi.** On the K10 run `wifi` to see its IP
-address, then `link tcp on`. On the Mac:
+**Try it from your Mac over Wi-Fi.** Say "Computer, open link" to the K10
+(or type `link tcp on` in its USB console); it shows its address on the
+screen. "Computer, terminate link" turns it off again. On the Mac:
 
 ```
 make host

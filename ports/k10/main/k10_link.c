@@ -218,6 +218,27 @@ void k10_link_poll(void)
     }
 }
 
+/* Turn the TCP transport on or off (saved), and say how to reach it. */
+void k10_link_set_tcp(bool on)
+{
+    tcp_on = on;
+    save();
+    if (!on) {
+        tcp_close_all();
+        if (attached == ATT_TCP) {
+            attach(ATT_NONE);
+        }
+        deck_puts("link: tcp off\r\n");
+        return;
+    }
+    char ip[16];
+    if (k10_wifi_ip(ip, sizeof ip)) {
+        deck_printf("link: tcp on, %s port %d\r\n Mac: deckos_host --link %s\r\n", ip, LINK_TCP_PORT, ip);
+    } else {
+        deck_puts("link: tcp on, waiting for Wi-Fi\r\n (wifi join <name> <pass>)\r\n");
+    }
+}
+
 /* -------------------------------------------------- link subcommands */
 
 static bool link_cmd(int argc, char **argv)
@@ -229,10 +250,10 @@ static bool link_cmd(int argc, char **argv)
         return true;
     }
     if (argc == 3 && strcmp(argv[1], "tcp") == 0) {
-        tcp_on = strcmp(argv[2], "on") == 0;
-        save();
-        deck_printf("link tcp %s%s\r\n", tcp_on ? "on, port 7777" : "off",
-                    tcp_on ? " (no password: trusted networks only)" : "");
+        k10_link_set_tcp(strcmp(argv[2], "on") == 0);
+        if (tcp_on) {
+            deck_puts(" no password: trusted networks only\r\n");
+        }
         return true;
     }
     if (argc == 3 && strcmp(argv[1], "uart") == 0) {

@@ -41,7 +41,7 @@ typedef struct {
     const char *app;
 } voice_cmd_t;
 
-enum { CMD_HOME = 1, CMD_CAMERA, CMD_METER, CMD_NETWORK, CMD_SYSINFO, CMD_LIGHTLAB, CMD_LIGHTS_ON, CMD_LIGHTS_OFF, CMD_HELP };
+enum { CMD_HOME = 1, CMD_CAMERA, CMD_METER, CMD_NETWORK, CMD_SYSINFO, CMD_LIGHTLAB, CMD_LIGHTS_ON, CMD_LIGHTS_OFF, CMD_HELP, CMD_LINK_OPEN, CMD_LINK_CLOSE };
 
 static const voice_cmd_t cmds[] = {
     {CMD_HOME, "go home", "launcher"},
@@ -58,6 +58,9 @@ static const voice_cmd_t cmds[] = {
     {CMD_LIGHTS_ON, "turn on the lights", NULL},
     {CMD_LIGHTS_OFF, "lights off", NULL},
     {CMD_LIGHTS_OFF, "turn off the lights", NULL},
+    {CMD_LINK_OPEN, "open link", NULL},
+    {CMD_LINK_CLOSE, "terminate link", NULL},
+    {CMD_LINK_CLOSE, "close link", NULL},
     {CMD_HELP, "show commands", "voice"},
     {CMD_HELP, "what can you do", "voice"},
 };
@@ -288,6 +291,11 @@ void k10_voice_poll(void)
         }
     } else if (m.id == CMD_LIGHTS_ON || m.id == CMD_LIGHTS_OFF) {
         lights(m.id == CMD_LIGHTS_ON);
+    } else if (m.id == CMD_LINK_OPEN || m.id == CMD_LINK_CLOSE) {
+        if (k10_screen_claimed()) {
+            deck_app_home(); /* so the address shows on the screen */
+        }
+        k10_link_set_tcp(m.id == CMD_LINK_OPEN);
     }
     deck_event_post(DECK_EV_KEYWORD, 1, (uint16_t)m.id); /* for the app in front */
 }

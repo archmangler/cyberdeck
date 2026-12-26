@@ -72,7 +72,9 @@ void k10_audio_set_sink(k10_audio_sink_t fn);
 /* k10_link.c: deck link over TCP 7777 and UART1 on the edge connector */
 void k10_link_init(void);
 void k10_link_poll(void);
-bool k10_wifi_connected(void); /* app_wifi.c */
+void k10_link_set_tcp(bool on); /* also used by voice: "open link" / "terminate link" */
+bool k10_wifi_connected(void);  /* app_wifi.c */
+bool k10_wifi_ip(char *buf, size_t len);
 
 /* k10_voice.c: speech recogniser, drained from the main loop */
 void k10_voice_poll(void);
