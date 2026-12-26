@@ -52,6 +52,7 @@
 /* Event sources used across boards (low bits of deck_event_t.source). */
 #define DECK_SRC_VOICE 1u /* DECK_EV_KEYWORD: arg 0 = wake word, n = command n */
 #define DECK_SRC_SOUND 2u /* DECK_EV_KEYWORD: loud sound */
+#define DECK_SRC_MOTION 3u /* DECK_EV_USER: the board was moved */
 
 typedef enum {
     DECK_LINK_HELLO = 1, /* u8 reply flag, "board\0version\0" */
@@ -79,7 +80,7 @@ typedef struct {
     const char *transport;
     char peer_board[32];
     char peer_version[12];
-    char peer_telem[96];
+    char peer_telem[DECK_LINK_MAX_PAYLOAD + 1];
     uint32_t rx_frames, tx_frames, rx_errors, rtt_ms;
 } deck_link_status_t;
 
@@ -97,6 +98,10 @@ void deck_link_init(void); /* registers the "link" shell command */
  * handler gets the full argv and returns true if it handled them; it is also
  * called with argc == 1 after the status lines, to print its settings. */
 void deck_link_set_port_cmd(bool (*handler)(int argc, char **argv));
+
+/* A port can append its own "key=value" pairs (sensors, battery) to the
+ * telemetry it sends every 5 s. Write into buf, return the length. */
+void deck_link_set_telem_extra(size_t (*fn)(char *buf, size_t len));
 
 /* For apps and ports. */
 bool deck_link_send(uint8_t type, const void *payload, size_t len);

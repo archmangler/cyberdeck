@@ -36,7 +36,7 @@ static volatile bool time_synced;
 static bool sntp_started, web_on;
 static httpd_handle_t httpd;
 static SemaphoreHandle_t snap_lock;
-static char snap_html[2048], snap_json[768];
+static char snap_html[2304], snap_json[1024];
 static uint32_t last_snap_ms;
 
 /* ------------------------------------------------------------ settings */
@@ -239,6 +239,16 @@ static void build_snapshot(void)
     json_str(ssid_j, sizeof ssid_j, ssid_raw);
     json_str(peer_j, sizeof peer_j, ls->up ? ls->peer_board : "");
     json_str(telem_j, sizeof telem_j, ls->peer_telem);
+    k10_env_t e;
+    k10_env_get(&e);
+    char env_h[96] = "-", env_j[160] = "null";
+    if (e.th_ok || e.light_ok || e.accel_ok) {
+        snprintf(env_h, sizeof env_h, "%.1f &deg;C, %.0f%% RH, %.0f lux, %s%s", e.temp_c, e.rh, e.lux, e.pose,
+                 e.moving ? ", moving" : "");
+        snprintf(env_j, sizeof env_j,
+                 "{\"temp_c\":%.1f,\"rh\":%.0f,\"lux\":%.0f,\"g\":[%.2f,%.2f,%.2f],\"pose\":\"%s\",\"moving\":%s}",
+                 e.temp_c, e.rh, e.lux, e.gx, e.gy, e.gz, e.pose, e.moving ? "true" : "false");
+    }
     unsigned long up = (unsigned long)(deck_port_millis() / 1000u);
     unsigned long heap = (unsigned long)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024u);
     unsigned long psram = (unsigned long)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024u);
@@ -255,27 +265,28 @@ static void build_snapshot(void)
              "<tr><td class=d>app</td><td>%s</td></tr>"
              "<tr><td class=d>loop</td><td>%lu/s, max tick %lu us</td></tr>"
              "<tr><td class=d>memory</td><td>%lu KB internal, %lu KB PSRAM free</td></tr>"
+             "<tr><td class=d>sensors</td><td>%s</td></tr>"
              "<tr><td class=d>wi-fi</td><td>%s, %s, %d dBm</td></tr>"
              "<tr><td class=d>link</td><td>%s over %s, rtt %lu ms</td></tr>"
              "<tr><td class=d>peer</td><td>%s</td></tr>"
              "</table><p class=d>refreshes every 5 s &middot; <a style=color:#0a0 href=/status.json>json</a></p>"
              "</body></html>",
              DECK_VERSION, t, up, app != NULL ? app->name : "-", (unsigned long)deck_stats.loops_per_sec,
-             (unsigned long)deck_stats.max_tick_us, heap, psram, ssid[0] ? ssid : "not connected", ip, rssi, peer,
+             (unsigned long)deck_stats.max_tick_us, heap, psram, env_h, ssid[0] ? ssid : "not connected", ip, rssi, peer,
              ls->attached ? ls->transport : "-", (unsigned long)ls->rtt_ms, telem[0] ? telem : "-");
     snprintf(snap_json, sizeof snap_json,
              "{\"board\":\"UNIHIKER K10\",\"deckos\":\"%s\",\"time\":\"%s\",\"uptime_s\":%lu,\"app\":\"%s\","
-             "\"loops_per_s\":%lu,\"heap_kb\":%lu,\"psram_kb\":%lu,\"wifi\":{\"ssid\":\"%s\",\"ip\":\"%s\",\"rssi\":%d},"
+             "\"loops_per_s\":%lu,\"heap_kb\":%lu,\"psram_kb\":%lu,\"env\":%s,\"wifi\":{\"ssid\":\"%s\",\"ip\":\"%s\",\"rssi\":%d},"
              "\"link\":{\"up\":%s,\"transport\":\"%s\",\"peer\":\"%s\",\"rtt_ms\":%lu,\"peer_telemetry\":\"%s\"}}",
              DECK_VERSION, t, up, app != NULL ? app->name : "", (unsigned long)deck_stats.loops_per_sec, heap, psram,
-             ssid_j, ip, rssi, ls->up ? "true" : "false", ls->attached ? ls->transport : "", peer_j,
+             env_j, ssid_j, ip, rssi, ls->up ? "true" : "false", ls->attached ? ls->transport : "", peer_j,
              (unsigned long)ls->rtt_ms, telem_j);
     xSemaphoreGive(snap_lock);
 }
 
 static esp_err_t send_snapshot(httpd_req_t *req, const char *type, const char *body)
 {
-    static char copy[2048];
+    static char copy[2304];
     xSemaphoreTake(snap_lock, portMAX_DELAY);
     snprintf(copy, sizeof copy, "%s", body);
     xSemaphoreGive(snap_lock);

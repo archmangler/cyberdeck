@@ -47,7 +47,8 @@ typedef struct {
 
 enum {
     CMD_HOME = 1, CMD_CAMERA, CMD_METER, CMD_NETWORK, CMD_SYSINFO, CMD_LIGHTLAB, CMD_LIGHTS_ON, CMD_LIGHTS_OFF,
-    CMD_HELP, CMD_LINK_OPEN, CMD_LINK_CLOSE, CMD_REBOOT, CMD_REMOTE, CMD_LOCAL, CMD_CONFIRM
+    CMD_HELP, CMD_LINK_OPEN, CMD_LINK_CLOSE, CMD_REBOOT, CMD_REMOTE, CMD_LOCAL, CMD_CONFIRM,
+    CMD_TEMP, CMD_HUMIDITY, CMD_LIGHT, CMD_SENSORS
 };
 
 static const voice_cmd_t cmds[] = {
@@ -73,6 +74,11 @@ static const voice_cmd_t cmds[] = {
     /* not just "remote": it sounds too much like "reboot" */
     {CMD_REMOTE, "remote control", NULL},
     {CMD_LOCAL, "local control", NULL},
+    {CMD_TEMP, "temperature", NULL},
+    {CMD_HUMIDITY, "humidity", NULL},
+    {CMD_LIGHT, "light level", NULL},
+    {CMD_SENSORS, "sensors", NULL},
+    {CMD_SENSORS, "environment", NULL},
     {CMD_HELP, "show commands", NULL},
     {CMD_HELP, "what can you do", NULL},
 };
@@ -348,6 +354,26 @@ static void run_local(const voice_cmd_t *c)
     case CMD_HELP:
         deck_app_switch("voice");
         break;
+    case CMD_TEMP:
+    case CMD_HUMIDITY:
+    case CMD_LIGHT:
+    case CMD_SENSORS: {
+        k10_env_t e;
+        k10_env_get(&e);
+        deck_app_switch("env"); /* the big readout */
+        if (c->id == CMD_TEMP && e.th_ok) {
+            deck_printf("voice: %.1f C\r\n", e.temp_c);
+        } else if (c->id == CMD_HUMIDITY && e.th_ok) {
+            deck_printf("voice: %.0f %% humidity\r\n", e.rh);
+        } else if (c->id == CMD_LIGHT && e.light_ok) {
+            deck_printf("voice: %.0f lux\r\n", e.lux);
+        } else if (c->id != CMD_SENSORS) {
+            deck_puts("voice: no reading\r\n");
+            k10_audio_tone(K10_TONE_FAIL);
+            return;
+        }
+        break;
+    }
     default:
         return;
     }

@@ -222,6 +222,8 @@ static int count_of(const char *hay, const char *needle)
     return c;
 }
 
+static size_t telem_extra_fn(char *buf, size_t len) { return (size_t)snprintf(buf, len, "temp=21.5"); }
+
 static int intent_ok;
 static char intent_msg[80];
 static void on_intent_ack(bool ok, const char *msg)
@@ -352,9 +354,13 @@ static void test_link_session(void)
     /* time: an authoritative board shares its clock; ours (unknown) adopts it */
     deck_time_set(1798250000u, 420, true);
     CHECK(deck_time_authoritative());
-    fake_ms += DECK_LINK_TIME_MS;
-    deck_link_tick(fake_ms);
-    wire_deliver(); /* we receive our own TIME: ignored, we are authoritative */
+    for (uint32_t step = 0; step < DECK_LINK_TIME_MS; step += DECK_LINK_PING_MS) {
+        fake_ms += DECK_LINK_PING_MS; /* pings keep the link up meanwhile */
+        deck_link_tick(fake_ms);
+        wire_deliver(); /* includes our own TIME: ignored, we are authoritative */
+        wire_deliver();
+    }
+    CHECK(deck_link_status()->up);
     uint32_t t1;
     int16_t tz1;
     CHECK(deck_time_get(&t1, &tz1) && tz1 == 420 && t1 >= 1798250000u);
@@ -362,12 +368,15 @@ static void test_link_session(void)
     CHECK(deck_time_format(tb, sizeof tb) && strstr(tb, "UTC+7") != NULL);
     wire_deliver();
 
-    /* telemetry and ping */
+    /* telemetry and ping; a port can add its own values */
+    deck_link_set_telem_extra(telem_extra_fn);
     fake_ms += DECK_LINK_TELEM_MS;
     deck_link_tick(fake_ms);
     wire_deliver();
     wire_deliver();
     CHECK(strstr(deck_link_status()->peer_telem, "app=") != NULL);
+    CHECK(strstr(deck_link_status()->peer_telem, " temp=21.5") != NULL);
+    deck_link_set_telem_extra(NULL);
 
     /* silence: the link drops */
     fake_ms += DECK_LINK_TIMEOUT_MS + 1;

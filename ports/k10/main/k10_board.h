@@ -80,6 +80,17 @@ bool k10_wifi_ip(char *buf, size_t len);
 void k10_net_tools_init(void); /* k10_net_tools.c: net, ping, traceroute, nslookup */
 void k10_telnet_off(void);      /* app_wifi.c */
 
+/* k10_sensors.c: AHT20 temperature/humidity, LTR-303 light, SC7A20H accelerometer */
+typedef struct {
+    bool th_ok, light_ok, accel_ok;
+    float temp_c, rh, lux, gx, gy, gz;
+    bool moving;          /* moved in the last few seconds */
+    const char *pose;     /* "flat", "face down", "upright", "upside down", "on its side" */
+    uint32_t updated_ms;
+} k10_env_t;
+void k10_env_get(k10_env_t *out);
+void k10_sensors_poll(void);
+
 /* k10_gateway.c: internet time, status web page, deck password */
 void k10_gateway_init(void);
 void k10_gateway_poll(void);
@@ -96,6 +107,9 @@ void k10_net_write(const char *s, size_t len);
 
 /* k10_io.c */
 esp_err_t k10_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t val);
+esp_err_t k10_i2c_write(uint8_t addr, const uint8_t *data, size_t len);
+esp_err_t k10_i2c_read(uint8_t addr, uint8_t *data, size_t len);
+esp_err_t k10_i2c_read_regs(uint8_t addr, uint8_t reg, uint8_t *data, size_t len);
 bool k10_io_init(void);
 bool k10_keys_read(bool *a_down, bool *b_down); /* false on I2C error */
 void k10_backlight(bool on);
@@ -115,6 +129,7 @@ bool k10_screen_claimed(void);
 void k10_lcd_blit(int x, int y, int w, int h, const uint16_t *px);
 void k10_lcd_fill(int x, int y, int w, int h, uint16_t rgb565);
 void k10_lcd_text(int x, int y, const char *s, uint16_t fg, uint16_t bg); /* 8x16 cells */
+void k10_lcd_text_big(int x, int y, const char *s, uint16_t fg, uint16_t bg, int scale); /* (8s)x(16s) */
 #define K10_RGB565(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
 
 #endif /* K10_BOARD_H */

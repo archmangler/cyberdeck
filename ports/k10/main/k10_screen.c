@@ -258,6 +258,25 @@ void k10_lcd_text(int x, int y, const char *str, uint16_t fg_rgb, uint16_t bg_rg
     k10_lcd_blit(x, y, n * 8, 16, rowbuf);
 }
 
+void k10_lcd_text_big(int x, int y, const char *str, uint16_t fg_rgb, uint16_t bg_rgb, int scale)
+{
+    if (panel == NULL || scale < 1 || scale > 3) {
+        return;
+    }
+    const uint16_t fg = swap16(fg_rgb), bg = swap16(bg_rgb);
+    const int cw = 8 * scale, ch = 16 * scale; /* one character fits rowbuf (24x48 at most) */
+    for (; *str != '\0' && x + cw <= K10_LCD_W; str++, x += cw) {
+        const unsigned char *glyph = (const unsigned char *)font8x8_basic[(unsigned char)*str & 0x7f];
+        for (int py = 0; py < ch; py++) {
+            unsigned char bits = glyph[py / (2 * scale)];
+            for (int px = 0; px < cw; px++) {
+                rowbuf[py * cw + px] = (bits >> (px / scale)) & 1u ? fg : bg;
+            }
+        }
+        k10_lcd_blit(x, y, cw, ch, rowbuf);
+    }
+}
+
 void k10_screen_refresh(void)
 {
     if (panel == NULL || claimed) {

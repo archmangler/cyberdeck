@@ -125,6 +125,7 @@ The launcher lists them; press A to move, hold A to open, hold A again to come h
 | listen | mic level meter; loud sounds (a clap) become keyword events and flash the LEDs | A reset counts, B trigger level (-10 to -50 dB) | `mic`, `mic threshold <dB>` |
 | voice | offline voice control: say "Computer", then a command (list below) | A listen now (skip the wake word), B voice on/off | `voice`, `voice commands`, `voice on\|off`, `voice listen` |
 | wifi | network status and scan | A scan, B status | `wifi scan`, `wifi join <name> [password]`, `wifi off`, `telnet on\|off` |
+| env | temperature, humidity, light, pose and motion, large on screen; readings every 2 s | A log to console on/off, B °C/°F | `env`, `env f`, `env c` |
 | sysinfo | diagnostics: board, clock, loop health | press to refresh | `stats` |
 | ledlab | diagnostics: LED and button check | press: next pattern | `led` |
 
@@ -134,7 +135,8 @@ commands; no network). Say "Computer", wait for the magenta LED, then say
 one of: "go home", "open camera", "open sound meter", "open network",
 "system info", "open light lab", "lights on", "lights off", "connect" (turns on the deck link over Wi-Fi
 and shows the address to connect to), "disconnect", "reboot" (then "confirm" within 8 s, no need to say
-"Computer" again), "remote control", "local control", "show commands". The speaker answers: a short beep when it hears
+"Computer" again), "remote control", "local control", "temperature", "humidity", "light
+level", "sensors", "show commands". The speaker answers: a short beep when it hears
 "Computer", a rising pair when a command worked, a falling pair when it
 failed or wasn't understood. `voice commands`
 lists every accepted phrase. Results also reach the app in front as `DECK_EV_KEYWORD`
@@ -170,6 +172,12 @@ the password: use it on a network you trust.
   link and the linked board's telemetry. It refreshes every 5 s.
   `/status.json` has the same data for scripts. It has no controls, so it
   needs no password, but anyone on your network can read it.
+- **Sensors as deck telemetry.** The K10's AHT20 (temperature, humidity),
+  LTR-303 (light) and SC7A20H (accelerometer) are read every 2 s. They show
+  in the env app, `env`, the status page and `/status.json`, and ride along
+  in the link telemetry (`temp= rh= lux= pose= moving=`), so the linked
+  board sees them in its `link` status. Moving the K10 posts a
+  `DECK_EV_USER` event with source `DECK_SRC_MOTION`.
 - **Network checks for the deck.** A linked board without Wi-Fi can use the
   K10's: `link run ping 1.1.1.1`, `link run nslookup example.com`.
 
@@ -280,7 +288,8 @@ you trust.
 DeckOS code in `core/`, `apps/`, `ports/host/`, `ports/k10/` (except the
 font), `tests/` and `tools/` is the project's own. `ports/k10/main/font8x8_basic.h`
 is Daniel Hepper's public-domain 8x8 font. The ES7243E microphone init
-sequence and camera tuning come from the MIT-licensed k10-lua firmware.
+sequence, camera tuning and sensor conversions come from the MIT-licensed
+k10-lua firmware.
 `ports/k10/components/` (Espressif's esp32-camera, esp_jpeg and esp-dsp,
 Apache-2.0, and esp-sr, under the Espressif MIT licence, for use on Espressif
 chips) is fetched, not committed. The prebuilt K10 image includes the

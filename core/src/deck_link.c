@@ -21,6 +21,7 @@ static bool got_output;     /* ...and some has arrived */
 
 static bool (*port_cmd)(int argc, char **argv);
 static void (*intent_ack)(bool ok, const char *msg);
+static size_t (*telem_extra)(char *buf, size_t len);
 static uint8_t intent_id;
 
 static uint8_t rx_buf[DECK_LINK_MAX_WIRE];
@@ -168,14 +169,23 @@ bool deck_link_send_event(uint16_t type, uint16_t source, uint32_t arg)
 
 static void send_telem(void)
 {
-    char t[96];
+    char t[DECK_LINK_MAX_PAYLOAD];
     const deck_app_t *app = deck_app_current();
     int n = snprintf(t, sizeof t, "up=%lu loops=%lu app=%s",
                      (unsigned long)(deck_port_millis() / 1000u), (unsigned long)deck_stats.loops_per_sec,
                      app != NULL ? app->name : "-");
-    if (n > 0) {
-        deck_link_send(DECK_LINK_TELEM, t, (size_t)n < sizeof t ? (size_t)n : sizeof t - 1);
+    if (n <= 0) {
+        return;
     }
+    size_t len = (size_t)n < sizeof t ? (size_t)n : sizeof t - 1;
+    if (telem_extra != NULL && len + 2 < sizeof t) {
+        t[len] = ' ';
+        size_t extra = telem_extra(t + len + 1, sizeof t - len - 1);
+        if (extra > 0) {
+            len += 1 + (extra < sizeof t - len - 1 ? extra : sizeof t - len - 2);
+        }
+    }
+    deck_link_send(DECK_LINK_TELEM, t, len);
 }
 
 /* Console output while running a peer's command goes back as OUT frames. */
@@ -497,6 +507,7 @@ bool deck_link_send_intent(const char *intent)
 void deck_link_set_intent_ack_handler(void (*handler)(bool ok, const char *msg)) { intent_ack = handler; }
 
 void deck_link_set_port_cmd(bool (*handler)(int argc, char **argv)) { port_cmd = handler; }
+void deck_link_set_telem_extra(size_t (*fn)(char *buf, size_t len)) { telem_extra = fn; }
 void deck_link_set_forward(uint32_t mask) { fwd_mask = mask; }
 uint32_t deck_link_forward(void) { return fwd_mask; }
 const deck_link_status_t *deck_link_status(void) { return &st; }
