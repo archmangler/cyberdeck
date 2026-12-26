@@ -268,19 +268,21 @@ static void build_snapshot(void)
              "<tr><td class=d>sensors</td><td>%s</td></tr>"
              "<tr><td class=d>wi-fi</td><td>%s, %s, %d dBm</td></tr>"
              "<tr><td class=d>link</td><td>%s over %s, rtt %lu ms</td></tr>"
+             "<tr><td class=d>sentry</td><td>%s &middot; <a style=color:#0f0 href=/sentry>photos</a></td></tr>"
              "<tr><td class=d>peer</td><td>%s</td></tr>"
              "</table><p class=d>refreshes every 5 s &middot; <a style=color:#0a0 href=/status.json>json</a></p>"
              "</body></html>",
              DECK_VERSION, t, up, app != NULL ? app->name : "-", (unsigned long)deck_stats.loops_per_sec,
              (unsigned long)deck_stats.max_tick_us, heap, psram, env_h, ssid[0] ? ssid : "not connected", ip, rssi, peer,
-             ls->attached ? ls->transport : "-", (unsigned long)ls->rtt_ms, telem[0] ? telem : "-");
+             ls->attached ? ls->transport : "-", (unsigned long)ls->rtt_ms, k10_sentry_armed() ? "armed" : "off", telem[0] ? telem : "-");
     snprintf(snap_json, sizeof snap_json,
              "{\"board\":\"UNIHIKER K10\",\"deckos\":\"%s\",\"time\":\"%s\",\"uptime_s\":%lu,\"app\":\"%s\","
              "\"loops_per_s\":%lu,\"heap_kb\":%lu,\"psram_kb\":%lu,\"env\":%s,\"wifi\":{\"ssid\":\"%s\",\"ip\":\"%s\",\"rssi\":%d},"
-             "\"link\":{\"up\":%s,\"transport\":\"%s\",\"peer\":\"%s\",\"rtt_ms\":%lu,\"peer_telemetry\":\"%s\"}}",
+             "\"link\":{\"up\":%s,\"transport\":\"%s\",\"peer\":\"%s\",\"rtt_ms\":%lu,\"peer_telemetry\":\"%s\"},"
+             "\"sentry\":{\"armed\":%s}}",
              DECK_VERSION, t, up, app != NULL ? app->name : "", (unsigned long)deck_stats.loops_per_sec, heap, psram,
              env_j, ssid_j, ip, rssi, ls->up ? "true" : "false", ls->attached ? ls->transport : "", peer_j,
-             (unsigned long)ls->rtt_ms, telem_j);
+             (unsigned long)ls->rtt_ms, telem_j, k10_sentry_armed() ? "true" : "false");
     xSemaphoreGive(snap_lock);
 }
 
@@ -306,6 +308,7 @@ static void web_start(void)
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.max_open_sockets = 3;
     cfg.core_id = 0;
+    cfg.stack_size = 8192; /* the live photo encodes a JPEG on this task */
     if (httpd_start(&httpd, &cfg) != ESP_OK) {
         httpd = NULL;
         deck_puts("web: could not start\r\n");
@@ -315,6 +318,7 @@ static void web_start(void)
     static const httpd_uri_t json = {.uri = "/status.json", .method = HTTP_GET, .handler = get_json};
     httpd_register_uri_handler(httpd, &root);
     httpd_register_uri_handler(httpd, &json);
+    k10_sentry_web(httpd);
 }
 
 static void web_stop(void)

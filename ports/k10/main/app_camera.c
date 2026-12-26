@@ -7,6 +7,8 @@
 #include "esp_camera.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 #include "deck.h"
 #include "deck_port.h"
@@ -24,7 +26,7 @@ static bool cam_ready, frozen, swap_bytes, flip;
 static uint16_t *band;
 static uint32_t frames, fps_x10, fps_start;
 
-static bool cam_init(void)
+static bool cam_init_locked(void)
 {
     if (cam_ready) {
         return true;
@@ -75,6 +77,26 @@ static bool cam_init(void)
     cam_ready = band != NULL;
     return cam_ready;
 }
+
+/* Shared with the sentry and the web snapshot, which start the camera from
+ * their own tasks. */
+bool k10_cam_start(void)
+{
+    static SemaphoreHandle_t lock;
+    static StaticSemaphore_t lock_buf;
+    static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+    taskENTER_CRITICAL(&mux);
+    if (lock == NULL) {
+        lock = xSemaphoreCreateMutexStatic(&lock_buf);
+    }
+    taskEXIT_CRITICAL(&mux);
+    xSemaphoreTake(lock, portMAX_DELAY);
+    bool ok = cam_init_locked();
+    xSemaphoreGive(lock);
+    return ok;
+}
+
+static bool cam_init(void) { return k10_cam_start(); }
 
 static void apply_flip(void)
 {

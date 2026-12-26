@@ -91,6 +91,14 @@ typedef struct {
 void k10_env_get(k10_env_t *out);
 void k10_sensors_poll(void);
 
+/* app_camera.c / k10_sentry.c: shared camera, security/wildlife camera */
+bool k10_cam_start(void); /* safe from any task */
+void k10_sentry_poll(void);
+void k10_sentry_web(void *httpd); /* adds the gallery to the web server */
+void k10_sentry_set(bool armed);
+void k10_sentry_snap(void);
+bool k10_sentry_armed(void);
+
 /* k10_gateway.c: internet time, status web page, deck password */
 void k10_gateway_init(void);
 void k10_gateway_poll(void);

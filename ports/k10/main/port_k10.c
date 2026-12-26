@@ -115,6 +115,7 @@ void deck_port_poll(void)
     k10_link_poll();
     k10_gateway_poll();
     k10_sensors_poll();
+    k10_sentry_poll();
 
     if (now - last_poll < KEY_POLL_MS) {
         return; /* keys sit behind I2C: poll at 100 Hz, not every loop */

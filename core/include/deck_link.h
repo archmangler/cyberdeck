@@ -53,6 +53,7 @@
 #define DECK_SRC_VOICE 1u /* DECK_EV_KEYWORD: arg 0 = wake word, n = command n */
 #define DECK_SRC_SOUND 2u /* DECK_EV_KEYWORD: loud sound */
 #define DECK_SRC_MOTION 3u /* DECK_EV_USER: the board was moved */
+#define DECK_SRC_SENTRY 4u /* DECK_EV_USER: the sentry camera took photo number arg */
 
 typedef enum {
     DECK_LINK_HELLO = 1, /* u8 reply flag, "board\0version\0" */

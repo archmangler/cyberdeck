@@ -126,6 +126,7 @@ The launcher lists them; press A to move, hold A to open, hold A again to come h
 | voice | offline voice control: say "Computer", then a command (list below) | A listen now (skip the wake word), B voice on/off | `voice`, `voice commands`, `voice on\|off`, `voice listen` |
 | wifi | network status and scan | A scan, B status | `wifi scan`, `wifi join <name> [password]`, `wifi off`, `telnet on\|off` |
 | env | temperature, humidity, light, pose and motion, large on screen; readings every 2 s | A log to console on/off, B °C/°F | `env`, `env f`, `env c` |
+| sentry | security / wildlife camera: photos on motion, light change, shake, sound or a timer; motion meter; screen sleeps after 30 s when armed | A arm/disarm, B take a photo (first press wakes the screen) | `sentry ...` (see below) |
 | sysinfo | diagnostics: board, clock, loop health | press to refresh | `stats` |
 | ledlab | diagnostics: LED and button check | press: next pattern | `led` |
 
@@ -178,6 +179,26 @@ the password: use it on a network you trust.
   in the link telemetry (`temp= rh= lux= pose= moving=`), so the linked
   board sees them in its `link` status. Moving the K10 posts a
   `DECK_EV_USER` event with source `DECK_SRC_MOTION`.
+- **Sentry / wildlife camera.** `sentry on` (or "Computer, start sentry")
+  arms it; the setting is saved, so it re-arms after a power cut. Twice a
+  second it compares the picture with a slowly updated background and takes
+  a JPEG photo (320x240) when something moves. Other triggers: the lights
+  change, the K10 is moved (tamper), a loud sound, or a time-lapse timer.
+  The last 40 photos stay in memory (lost on reboot). Each photo is printed
+  on the console and sent over the link as a `DECK_SRC_SENTRY` event.
+  - `sentry` status, `sentry on|off`, `sentry snap` (photo now),
+    `sentry list`, `sentry clear`
+  - `sentry sens 1-9` motion sensitivity (default 5; higher catches smaller
+    movement), `sentry cooldown 5` seconds between photos,
+    `sentry every 10` a photo every 10 minutes (0 = off)
+  - `sentry motion|light|shake|sound on|off` choose triggers (sound is off by
+    default)
+  - With `web on`, `http://<k10-ip>/sentry` shows the photos and
+    `/sentry/live.jpg` takes one now. These need the deck password (any user
+    name), and are refused until one is set with `passwd`. Plain HTTP: use a
+    network you trust.
+  - On the Mac, `python3 tools/sentry_pull.py <k10-ip>` downloads new photos
+    into `./sentry-photos` as they are taken.
 - **Network checks for the deck.** A linked board without Wi-Fi can use the
   K10's: `link run ping 1.1.1.1`, `link run nslookup example.com`.
 
@@ -261,7 +282,8 @@ remote control" sends them over the deck link to the board at the other end;
 other board runs the intent and answers, so the K10 beeps "done" or
 "failed" for what happened over there. With no board linked, remote mode
 falls back to the K10 itself. "connect", "disconnect", "reboot", "confirm", "remote control", "local
-control" and "show commands" always act on the K10.
+control", the sensor and sentry commands ("start sentry", "stop sentry",
+"take a photo") and "show commands" always act on the K10.
 
 Try it with the simulator: "Computer, connect", start
 `./build/host/deckos_host --link <k10-ip>` on the Mac, then "Computer,
@@ -279,7 +301,7 @@ you trust.
 1. ThreadX plus the 240x240 LCD and touch through LVGL: a real launcher screen.
 2. H573 and N6 link transports (a USART on the Arduino header), so the K10 joins them over the deck link.
 3. microSD (FileX): settings and logs.
-4. K10 roadmap on top of the link: voice front end for the whole deck, Wi-Fi gateway (time, status page), sensors into telemetry, sentry cam, small on-device vision models, and the physical build.
+4. K10 roadmap on top of the link: voice front end for the whole deck, Wi-Fi gateway (time, status page), sensors into telemetry, sentry cam (all done), then small on-device vision models, and the physical build.
 5. Port to the STM32N6570-DK: add `ports/n6570_dk/` and the camera and NPU services.
 6. Security co-processor role on the H573: key storage and signed updates.
 
