@@ -58,9 +58,16 @@ static const voice_cmd_t cmds[] = {
     {CMD_LIGHTS_ON, "turn on the lights", NULL},
     {CMD_LIGHTS_OFF, "lights off", NULL},
     {CMD_LIGHTS_OFF, "turn off the lights", NULL},
+    /* longer phrases than the rest: "open link" alone is close to "open light lab" */
     {CMD_LINK_OPEN, "open link", NULL},
+    {CMD_LINK_OPEN, "open the link", NULL},
+    {CMD_LINK_OPEN, "start the link", NULL},
+    {CMD_LINK_OPEN, "enable the link", NULL},
+    {CMD_LINK_OPEN, "connect to the mac", NULL},
     {CMD_LINK_CLOSE, "terminate link", NULL},
-    {CMD_LINK_CLOSE, "close link", NULL},
+    {CMD_LINK_CLOSE, "terminate the link", NULL},
+    {CMD_LINK_CLOSE, "close the link", NULL},
+    {CMD_LINK_CLOSE, "stop the link", NULL},
     {CMD_HELP, "show commands", "voice"},
     {CMD_HELP, "what can you do", "voice"},
 };
@@ -215,11 +222,14 @@ static bool voice_start(void)
         esp_mn_commands_add(cmds[i].id, cmds[i].phrase);
     }
     esp_mn_error_t *err = esp_mn_commands_update();
+    int failed = 0;
     if (err != NULL) {
         for (int i = 0; i < err->num; i++) {
             deck_printf("voice: could not add \"%s\"\r\n", err->phrases[i]->string);
         }
+        failed = err->num;
     }
+    deck_printf("voice: %d phrases loaded\r\n", (int)NCMDS - failed);
 
     if (afe->get_fetch_chunksize(afe_data) != mn->get_samp_chunksize(mn_data)) {
         snprintf(status, sizeof status, "chunk size mismatch");
@@ -313,6 +323,13 @@ static void print_commands(void)
     }
 }
 
+static void print_all_phrases(void)
+{
+    for (size_t i = 0; i < NCMDS; i++) {
+        deck_printf(" %2d %s\r\n", cmds[i].id, cmds[i].phrase);
+    }
+}
+
 static void print_status(void)
 {
     deck_printf("voice: %s, %s\r\n", enabled ? "on" : "off", status);
@@ -336,8 +353,8 @@ static void cmd_voice(int argc, char **argv)
     } else if (argc == 2 && strcmp(argv[1], "off") == 0) {
         set_enabled(false);
     } else if (argc == 2 && strcmp(argv[1], "commands") == 0) {
-        deck_puts("say \"Computer\", then:\r\n");
-        print_commands();
+        deck_puts("say \"Computer\", then any of:\r\n");
+        print_all_phrases();
         return;
     } else if (argc == 2 && strcmp(argv[1], "listen") == 0) {
         force_listen = enabled;

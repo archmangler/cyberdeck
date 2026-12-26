@@ -132,9 +132,10 @@ Voice control runs in the background in every app, entirely on the K10
 (Espressif's ESP-SR: WakeNet9 "Computer" wake word, MultiNet7 English
 commands; no network). Say "Computer", wait for the magenta LED, then say
 one of: "go home", "open camera", "open sound meter", "open network",
-"system info", "open light lab", "lights on", "lights off", "open link"
+"system info", "open light lab", "lights on", "lights off", "open the link" or "start the link"
 (turns on the deck link over Wi-Fi and shows the address to connect to),
-"terminate link", "show commands". Results also reach the app in front as `DECK_EV_KEYWORD`
+"terminate the link" or "stop the link", "show commands". `voice commands`
+lists every accepted phrase. Results also reach the app in front as `DECK_EV_KEYWORD`
 events (source 1; arg 0 = wake word, otherwise the command number), so an
 app can add its own reactions. The command list is in
 `ports/k10/main/k10_voice.c`: add a line, rebuild, and MultiNet7 learns
