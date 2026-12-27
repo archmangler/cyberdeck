@@ -68,35 +68,35 @@ static void pw_hash(const uint8_t salt[16], const char *pw, uint8_t out[32])
     memcpy(out, d, 32);
 }
 
-bool k10_pw_exists(void)
+/* The salt and hash are kept in RAM too, so checking a password never
+ * reads flash: the web server's task has its stack in PSRAM, and such
+ * tasks must not touch flash. */
+static uint8_t pw_salt_ram[16], pw_hash_ram[32];
+static volatile bool pw_have;
+
+static void pw_load(void)
 {
+    size_t sl = sizeof pw_salt_ram, hl = sizeof pw_hash_ram;
     nvs_handle_t h = open_nvs(NVS_READONLY);
-    size_t len = 0;
-    bool ok = h != 0 && nvs_get_blob(h, "pw_hash", NULL, &len) == ESP_OK && len == 32;
+    pw_have = h != 0 && nvs_get_blob(h, "pw_salt", pw_salt_ram, &sl) == ESP_OK &&
+              nvs_get_blob(h, "pw_hash", pw_hash_ram, &hl) == ESP_OK && sl == 16 && hl == 32;
     if (h != 0) {
         nvs_close(h);
     }
-    return ok;
 }
+
+bool k10_pw_exists(void) { return pw_have; }
 
 bool k10_pw_check(const char *pw)
 {
-    uint8_t salt[16], stored[32], got[32];
-    size_t sl = sizeof salt, hl = sizeof stored;
-    nvs_handle_t h = open_nvs(NVS_READONLY);
-    if (h == 0) {
+    uint8_t got[32];
+    if (!pw_have) {
         return false;
     }
-    bool have = nvs_get_blob(h, "pw_salt", salt, &sl) == ESP_OK && nvs_get_blob(h, "pw_hash", stored, &hl) == ESP_OK &&
-                sl == 16 && hl == 32;
-    nvs_close(h);
-    if (!have) {
-        return false;
-    }
-    pw_hash(salt, pw, got);
+    pw_hash(pw_salt_ram, pw, got);
     uint8_t diff = 0;
     for (int i = 0; i < 32; i++) {
-        diff |= (uint8_t)(got[i] ^ stored[i]); /* same time whatever matches */
+        diff |= (uint8_t)(got[i] ^ pw_hash_ram[i]); /* same time whatever matches */
     }
     return diff == 0;
 }
@@ -119,6 +119,7 @@ static bool pw_set(const char *pw)
     }
     bool ok = nvs_commit(h) == ESP_OK;
     nvs_close(h);
+    pw_load();
     return ok;
 }
 
@@ -300,20 +301,27 @@ static esp_err_t send_snapshot(httpd_req_t *req, const char *type, const char *b
 static esp_err_t get_root(httpd_req_t *req) { return send_snapshot(req, "text/html", snap_html); }
 static esp_err_t get_json(httpd_req_t *req) { return send_snapshot(req, "application/json", snap_json); }
 
+static uint32_t web_retry_ms; /* after a failed start, wait before trying again */
+
 static void web_start(void)
 {
-    if (httpd != NULL) {
+    if (httpd != NULL || (web_retry_ms != 0 && (int32_t)(deck_port_millis() - web_retry_ms) < 0)) {
         return;
     }
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.max_open_sockets = 3;
     cfg.core_id = 0;
     cfg.stack_size = 8192; /* the live photo encodes a JPEG on this task */
-    if (httpd_start(&httpd, &cfg) != ESP_OK) {
+    cfg.task_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT; /* internal RAM is scarce */
+    cfg.lru_purge_enable = true;
+    esp_err_t err = httpd_start(&httpd, &cfg);
+    if (err != ESP_OK) {
         httpd = NULL;
-        deck_puts("web: could not start\r\n");
+        web_retry_ms = deck_port_millis() + 30000u;
+        deck_printf("web: could not start (%s), retrying in 30 s\r\n", esp_err_to_name(err));
         return;
     }
+    web_retry_ms = 0;
     static const httpd_uri_t root = {.uri = "/", .method = HTTP_GET, .handler = get_root};
     static const httpd_uri_t json = {.uri = "/status.json", .method = HTTP_GET, .handler = get_json};
     httpd_register_uri_handler(httpd, &root);
@@ -392,6 +400,7 @@ static const deck_cmd_t gw_cmds[] = {
 void k10_gateway_init(void)
 {
     snap_lock = xSemaphoreCreateMutex();
+    pw_load();
     nvs_handle_t h = open_nvs(NVS_READONLY);
     if (h != 0) {
         uint8_t w = 0;
