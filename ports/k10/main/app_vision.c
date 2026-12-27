@@ -104,22 +104,37 @@ static void vision_task(void *arg)
 
 /* ------------------------------------------------------------ main loop */
 
+/* Announce arrivals and departures, not every flicker: the detector can
+ * miss a frame or two, so "gone" needs GONE_MS without a detection. */
+#define GONE_MS 3000u
+
 void k10_vision_poll(void)
 {
-    if (!seen_changed) {
-        return;
-    }
-    seen_changed = false;
+    static uint32_t last_hit_ms;
+    static bool present;
+    uint32_t now = deck_port_millis();
     int n = seen_n;
-    if (n > 0 && announced_n <= 0) { /* something appeared */
-        deck_printf("vision: %s\r\n", seen_text);
-        if (deck_link_status()->up) {
-            deck_link_send_event(DECK_EV_USER, DECK_SRC_VISION, (uint32_t)n);
+    if (seen_changed) {
+        seen_changed = false;
+        if (n > 0) {
+            last_hit_ms = now;
+            if (!present) {
+                present = true;
+                deck_printf("vision: %s\r\n", seen_text);
+                if (deck_link_status()->up) {
+                    deck_link_send_event(DECK_EV_USER, DECK_SRC_VISION, (uint32_t)n);
+                }
+            }
         }
-    } else if (n == 0 && announced_n > 0) {
-        deck_printf("vision: %s now\r\n", seen_text);
     }
-    announced_n = n;
+    if (n > 0) {
+        last_hit_ms = now; /* still there */
+    }
+    if (present && n <= 0 && now - last_hit_ms >= GONE_MS) {
+        present = false;
+        deck_printf("vision: no %s now\r\n", k10_vision_model());
+    }
+    announced_n = present ? 1 : 0;
 }
 
 size_t k10_vision_telem(char *buf, size_t len)
