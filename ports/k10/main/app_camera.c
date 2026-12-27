@@ -108,6 +108,10 @@ bool k10_cam_start(void)
 
 static bool cam_init(void) { return k10_cam_start(); }
 
+/* The DMA line buffer for the screen, allocated with the camera at boot.
+ * Shared with the vision app; only the main loop uses it. */
+uint16_t *k10_cam_band(void) { return band; }
+
 /* Called at boot, before the speech models and Wi-Fi take their share of
  * internal RAM, so the camera's DMA buffers always fit. The camera then
  * stays on. */

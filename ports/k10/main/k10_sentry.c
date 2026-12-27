@@ -22,6 +22,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
 #include "img_converters.h"
 #include "mbedtls/base64.h"
 #include "nvs.h"
@@ -666,7 +667,8 @@ static int init(void)
 {
     lock = xSemaphoreCreateMutex();
     load();
-    xTaskCreatePinnedToCore(sentry_task, "deck_sentry", 6144, NULL, 2, &task, 0);
+    /* Stack in PSRAM: internal RAM is scarce, and this task never writes flash. */
+    xTaskCreatePinnedToCoreWithCaps(sentry_task, "deck_sentry", 8192, NULL, 2, &task, 0, MALLOC_CAP_SPIRAM);
     if (cfg.armed) {
         deck_puts("sentry: armed (saved setting)\r\n");
     }

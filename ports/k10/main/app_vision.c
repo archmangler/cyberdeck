@@ -15,6 +15,7 @@
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
 
 #include "deck.h"
 #include "deck_link.h"
@@ -153,11 +154,12 @@ static void enter(void)
     if (view == NULL) {
         view = heap_caps_malloc(VIEW * VIEW * 2, MALLOC_CAP_SPIRAM);
     }
-    if (band == NULL) {
-        band = heap_caps_malloc(VIEW * BAND * 2, MALLOC_CAP_DMA);
-    }
+    band = k10_cam_band(); /* 240 x 16, allocated at boot with the camera */
     if (view == NULL || band == NULL) {
-        k10_lcd_text(4, 100, "out of memory", AMBER, BLACK);
+        char s[40];
+        snprintf(s, sizeof s, "no %s memory", view == NULL ? "PSRAM" : "camera");
+        k10_lcd_text(4, 100, s, AMBER, BLACK);
+        live = false;
         return;
     }
     k10_lcd_text(4, 100, "loading model...", GREEN, BLACK);
@@ -221,6 +223,10 @@ static void cmd_vision(int argc, char **argv)
         return;
     }
     deck_printf("vision model %s, last: %s, %d ms per frame\r\n", k10_vision_model(), seen_text, last_ms);
+    deck_printf("memory: internal %u KB free (largest block %u KB), PSRAM %u KB free\r\n",
+                (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
+                (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
 }
 
 static const deck_cmd_t vision_cmds[] = {
@@ -230,7 +236,8 @@ static const deck_cmd_t vision_cmds[] = {
 static int init(void)
 {
     k10_vision_init();
-    xTaskCreatePinnedToCore(vision_task, "deck_vision", 8192, NULL, 2, NULL, 1);
+    /* Stack in PSRAM: internal RAM is scarce, and this task never writes flash. */
+    xTaskCreatePinnedToCoreWithCaps(vision_task, "deck_vision", 8192, NULL, 2, NULL, 1, MALLOC_CAP_SPIRAM);
     return deck_shell_register(vision_cmds, 1);
 }
 

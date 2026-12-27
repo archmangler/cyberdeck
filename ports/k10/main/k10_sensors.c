@@ -16,6 +16,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
+#include "esp_heap_caps.h"
 
 #include "deck.h"
 #include "deck_link.h"
@@ -305,7 +307,7 @@ static void exit_app(void) { k10_screen_claim(false); }
 static int init(void)
 {
     lock = xSemaphoreCreateMutex();
-    xTaskCreatePinnedToCore(sensor_task, "deck_env", 3072, NULL, 3, NULL, 0);
+    xTaskCreatePinnedToCoreWithCaps(sensor_task, "deck_env", 3072, NULL, 3, NULL, 0, MALLOC_CAP_SPIRAM); /* never writes flash */
     deck_link_set_telem_extra(telem_extra);
     return deck_shell_register(env_cmds, 1);
 }
