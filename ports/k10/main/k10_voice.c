@@ -49,7 +49,7 @@ enum {
     CMD_HOME = 1, CMD_CAMERA, CMD_METER, CMD_NETWORK, CMD_SYSINFO, CMD_LIGHTLAB, CMD_LIGHTS_ON, CMD_LIGHTS_OFF,
     CMD_HELP, CMD_LINK_OPEN, CMD_LINK_CLOSE, CMD_REBOOT, CMD_REMOTE, CMD_LOCAL, CMD_CONFIRM,
     CMD_TEMP, CMD_HUMIDITY, CMD_LIGHT, CMD_SENSORS,
-    CMD_SENTRY_ON, CMD_SENTRY_OFF, CMD_PHOTO, CMD_VISION
+    CMD_SENTRY_ON, CMD_SENTRY_OFF, CMD_PHOTO, CMD_VISION, CMD_REPORT
 };
 
 static const voice_cmd_t cmds[] = {
@@ -86,6 +86,8 @@ static const voice_cmd_t cmds[] = {
     {CMD_PHOTO, "take a picture", NULL},
     {CMD_VISION, "what do you see", NULL},
     {CMD_VISION, "open vision", NULL},
+    {CMD_REPORT, "report", NULL},
+    {CMD_REPORT, "status report", NULL},
     {CMD_HELP, "show commands", NULL},
     {CMD_HELP, "what can you do", NULL},
 };
@@ -130,7 +132,11 @@ static void feed_sink(const int16_t *stereo, size_t frames)
         if (n > frames) {
             n = frames;
         }
-        memcpy(feed_buf + feed_fill * 2, stereo, n * 2 * sizeof(int16_t));
+        if (k10_audio_speaking()) { /* do not listen to ourselves */
+            memset(feed_buf + feed_fill * 2, 0, n * 2 * sizeof(int16_t));
+        } else {
+            memcpy(feed_buf + feed_fill * 2, stereo, n * 2 * sizeof(int16_t));
+        }
         feed_fill += (int)n;
         stereo += n * 2;
         frames -= n;
@@ -366,6 +372,9 @@ static void run_local(const voice_cmd_t *c)
         k10_sentry_set(c->id == CMD_SENTRY_ON);
         deck_app_switch("sentry");
         break;
+    case CMD_REPORT:
+        k10_report();
+        return; /* the report speaks for itself, no OK tone */
     case CMD_VISION:
         deck_app_switch("vision");
         break;
@@ -517,6 +526,7 @@ static int init(void)
         enabled = false;
         deck_printf("voice: %s\r\n", status);
     }
+    k10_speech_init();
     return deck_shell_register(voice_cmds, 1);
 }
 

@@ -71,6 +71,15 @@ int k10_audio_level_db10(void); /* dBFS x10 of the last 20 ms */
 void k10_audio_set_sink(k10_audio_sink_t fn);
 typedef enum { K10_TONE_WAKE, K10_TONE_OK, K10_TONE_FAIL, K10_TONE_SENT } k10_tone_t;
 void k10_audio_tone(k10_tone_t tone); /* short beeps on the speaker, never blocks */
+/* Speech: clips from voice/clips.h (K10_SAY_...), queued after any tones. */
+void k10_say(unsigned clip);
+void k10_say_pause(unsigned ms);
+void k10_say_stop(void);
+bool k10_audio_speaking(void); /* the microphone path ignores this time */
+void k10_say_volume(int v);   /* 0-10 */
+int k10_say_get_volume(void);
+void k10_report(void);        /* k10_speech.c: "Computer, report" */
+void k10_speech_init(void);
 
 /* k10_link.c: deck link over TCP 7777 and UART1 on the edge connector */
 void k10_link_init(void);
@@ -95,12 +104,16 @@ void k10_sensors_poll(void);
 /* app_camera.c / k10_sentry.c: shared camera, security/wildlife camera */
 bool k10_cam_start(void); /* safe from any task */
 void k10_cam_boot(void);
-uint16_t *k10_cam_band(void); /* 240x16 DMA screen buffer, main loop only */  /* app_main, before anything else takes internal RAM */
+uint16_t *k10_cam_band(void);
+bool k10_cam_ready(void); /* 240x16 DMA screen buffer, main loop only */  /* app_main, before anything else takes internal RAM */
 void k10_sentry_poll(void);
 void k10_sentry_web(void *httpd); /* adds the gallery to the web server */
 void k10_sentry_set(bool armed);
 void k10_sentry_snap(void);
 bool k10_sentry_armed(void);
+uint32_t k10_sentry_total(void);
+uint32_t k10_sentry_kept(void);
+uint32_t k10_sentry_slots(void);
 
 /* k10_vision.cpp / app_vision.c: on-device detection (ESP-DL) */
 typedef struct {
@@ -116,6 +129,7 @@ void k10_vision_draw_box(uint8_t *img, int w, int h, const k10_det_t *d, uint16_
 void k10_vision_poll(void);
 size_t k10_vision_telem(char *buf, size_t len);
 const char *k10_vision_seen(void);
+int k10_vision_seen_count(void); /* -1 = not looked yet */
 
 /* k10_gateway.c: internet time, status web page, deck password */
 void k10_gateway_init(void);

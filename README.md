@@ -217,6 +217,17 @@ the password: use it on a network you trust.
   to its telemetry. That is the hand-off point for the vision split: the K10
   does the always-on detection, and a bigger board (the N6) can fetch the
   photo and run heavier recognition.
+- **Spoken status report.** "Computer, report" (or `report`) makes the K10
+  speak a summary: uptime and chip temperature, Wi-Fi and internet time,
+  the deck link and which board is on the other end, camera, sentry and
+  vision, temperature, humidity and light, free memory, storage, power,
+  then "all systems nominal" or a list of warnings. The text is printed
+  too, and `link run report` from another board works. The K10 strings
+  together about 110 recorded words and phrases (eSpeak NG voice, made by
+  `tools/make_voice.py`, 1.4 MB in the app); numbers are composed from
+  words. While it speaks, the voice recogniser ignores the microphone.
+  `say volume 0-10` (saved), `say stop`, and `say status report 42` speaks
+  any words from the vocabulary.
 - **Network checks for the deck.** A linked board without Wi-Fi can use the
   K10's: `link run ping 1.1.1.1`, `link run nslookup example.com`.
 
@@ -301,7 +312,7 @@ other board runs the intent and answers, so the K10 beeps "done" or
 "failed" for what happened over there. With no board linked, remote mode
 falls back to the K10 itself. "connect", "disconnect", "reboot", "confirm", "remote control", "local
 control", the sensor and sentry commands ("start sentry", "stop sentry",
-"take a photo") and "show commands" always act on the K10.
+"take a photo"), "report" and "show commands" always act on the K10.
 
 Try it with the simulator: "Computer, connect", start
 `./build/host/deckos_host --link <k10-ip>` on the Mac, then "Computer,

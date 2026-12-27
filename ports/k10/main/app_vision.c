@@ -147,6 +147,7 @@ size_t k10_vision_telem(char *buf, size_t len)
 }
 
 const char *k10_vision_seen(void) { return seen_text; }
+int k10_vision_seen_count(void) { return seen_n; }
 
 /* --------------------------------------------------------------- app */
 

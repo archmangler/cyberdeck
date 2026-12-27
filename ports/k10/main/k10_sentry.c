@@ -309,6 +309,18 @@ void k10_sentry_set(bool armed)
 void k10_sentry_snap(void) { snap_req = true; }
 
 bool k10_sentry_armed(void) { return cfg.armed; }
+uint32_t k10_sentry_total(void) { return total; }
+uint32_t k10_sentry_slots(void) { return SHOTS; }
+uint32_t k10_sentry_kept(void)
+{
+    uint32_t n = 0;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    for (int i = 0; i < SHOTS; i++) {
+        n += shots[i].jpg != NULL;
+    }
+    xSemaphoreGive(lock);
+    return n;
+}
 
 /* --------------------------------------------------------------- shell */
 
