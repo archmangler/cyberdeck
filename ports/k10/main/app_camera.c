@@ -22,7 +22,8 @@
 #define BLACK 0
 
 static const char *TAG = "camera";
-static bool cam_ready, frozen, swap_bytes, flip;
+static bool cam_ready, frozen, swap_bytes, flip, quiet;
+static char cam_err[96];
 static uint16_t *band;
 static uint32_t frames, fps_x10, fps_start;
 
@@ -60,9 +61,18 @@ static bool cam_init_locked(void)
     };
     esp_err_t err = esp_camera_init(&cfg);
     if (err != ESP_OK) {
-        deck_printf("camera init failed: %s\r\n", esp_err_to_name(err));
+        /* Usually memory: the camera needs internal DMA RAM, which the
+         * speech models and Wi-Fi also use. Report what was left. */
+        snprintf(cam_err, sizeof cam_err, "%s, largest free DMA block %u bytes", esp_err_to_name(err),
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+        if (quiet) {
+            ESP_LOGE(TAG, "camera init failed: %s", cam_err);
+        } else {
+            deck_printf("camera init failed: %s\r\n", cam_err);
+        }
         return false;
     }
+    cam_err[0] = '\0';
     /* Tuning from the k10-lua firmware: shorter vertical blanking (12 -> 14
      * fps) and a lower start exposure for indoor scenes. */
     k10_i2c_write_reg(K10_CAM_SCCB_ADDR, 0xFE, 0x00);
@@ -97,6 +107,16 @@ bool k10_cam_start(void)
 }
 
 static bool cam_init(void) { return k10_cam_start(); }
+
+/* Called at boot, before the speech models and Wi-Fi take their share of
+ * internal RAM, so the camera's DMA buffers always fit. The camera then
+ * stays on. */
+void k10_cam_boot(void)
+{
+    quiet = true;
+    k10_cam_start();
+    quiet = false;
+}
 
 static void apply_flip(void)
 {
@@ -192,8 +212,8 @@ static void exit_app(void)
 static void cmd_cam(int argc, char **argv)
 {
     if (argc == 1) {
-        deck_printf("camera %s, %lu.%lu fps, flip %s, swap %s\r\n",
-                    cam_ready ? "ready" : "not started (run camera)",
+        deck_printf("camera %s%s, %lu.%lu fps, flip %s, swap %s\r\n",
+                    cam_ready ? "ready" : "failed: ", cam_ready ? "" : cam_err,
                     (unsigned long)(fps_x10 / 10), (unsigned long)(fps_x10 % 10),
                     flip ? "on" : "off", swap_bytes ? "on" : "off");
     } else if (strcmp(argv[1], "flip") == 0) {
@@ -222,7 +242,9 @@ static const deck_cmd_t cam_cmds[] = {
 
 static int init(void)
 {
-    (void)TAG;
+    if (!cam_ready && cam_err[0] != '\0') {
+        deck_printf("camera: failed at boot: %s\r\n", cam_err);
+    }
     return deck_shell_register(cam_cmds, 1);
 }
 

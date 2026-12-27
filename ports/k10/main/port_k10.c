@@ -157,6 +157,7 @@ void app_main(void)
 
     k10_io_init();
     k10_screen_init();
+    k10_cam_boot(); /* first, while internal DMA RAM is plentiful */
 
     k10_link_init();
     deck_init();

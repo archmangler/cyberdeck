@@ -64,7 +64,7 @@ static shot_t shots[SHOTS];
 static uint32_t next_id = 1, total;
 static volatile bool snap_req;
 static volatile uint32_t announced, last_changed;  /* for the main loop and the screen */
-static volatile bool cam_failed;
+static volatile bool cam_failed, cam_fail_note;
 static TaskHandle_t task;
 
 /* ------------------------------------------------------------ settings */
@@ -166,7 +166,10 @@ static bool grid_of(const camera_fb_t *fb, uint8_t *g)
 static void sentry_task(void *arg)
 {
     (void)arg;
-    static uint8_t bg[CELLS], cur[CELLS];
+    uint8_t *bg = heap_caps_malloc(CELLS, MALLOC_CAP_SPIRAM), *cur = heap_caps_malloc(CELLS, MALLOC_CAP_SPIRAM);
+    if (bg == NULL || cur == NULL) {
+        vTaskDelete(NULL);
+    }
     uint32_t frames = 0, last_shot = 0, last_timer = deck_port_millis();
     bool was_armed = false, was_moving = false;
     for (;;) {
@@ -177,6 +180,9 @@ static void sentry_task(void *arg)
             continue;
         }
         if (!k10_cam_start()) {
+            if (!cam_failed) {
+                cam_fail_note = true; /* printed by the main loop */
+            }
             cam_failed = true;
             snap_req = false;
             vTaskDelay(pdMS_TO_TICKS(5000));
@@ -201,7 +207,7 @@ static void sentry_task(void *arg)
             }
             bool have = grid_of(fb, cur);
             if (have && frames == 0) {
-                memcpy(bg, cur, sizeof bg);
+                memcpy(bg, cur, CELLS);
             }
             frames++;
             unsigned changed = 0;
@@ -223,7 +229,7 @@ static void sentry_task(void *arg)
             if (why == NULL && settled && cooled) {
                 if (cfg.light && abs(mean) >= LIGHT_JUMP) {
                     why = "light";
-                    memcpy(bg, cur, sizeof bg); /* the new lighting is the new normal */
+                    memcpy(bg, cur, CELLS); /* the new lighting is the new normal */
                 } else if (cfg.motion && changed >= sens_cells[cfg.sens]) {
                     why = "motion";
                 } else if (cfg.shake && e.moving && !was_moving) {
@@ -253,6 +259,10 @@ static void sentry_task(void *arg)
 
 void k10_sentry_poll(void)
 {
+    if (cam_fail_note) {
+        cam_fail_note = false;
+        deck_puts("sentry: camera not available, run cam for the reason\r\n");
+    }
     xSemaphoreTake(lock, portMAX_DELAY);
     uint32_t newest = next_id - 1;
     char line[96] = "";
@@ -624,7 +634,7 @@ static int init(void)
 {
     lock = xSemaphoreCreateMutex();
     load();
-    xTaskCreatePinnedToCore(sentry_task, "deck_sentry", 8192, NULL, 2, &task, 0);
+    xTaskCreatePinnedToCore(sentry_task, "deck_sentry", 6144, NULL, 2, &task, 0);
     if (cfg.armed) {
         deck_puts("sentry: armed (saved setting)\r\n");
     }

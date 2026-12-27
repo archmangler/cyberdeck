@@ -199,6 +199,10 @@ the password: use it on a network you trust.
     network you trust.
   - On the Mac, `python3 tools/sentry_pull.py <k10-ip>` downloads new photos
     into `./sentry-photos` as they are taken.
+  - The camera starts at boot and stays on: its DMA buffers need internal
+    RAM, which the speech models and Wi-Fi also take, so starting it later
+    can fail. If it still fails, `cam` prints the error and the largest free
+    DMA block.
 - **Network checks for the deck.** A linked board without Wi-Fi can use the
   K10's: `link run ping 1.1.1.1`, `link run nslookup example.com`.
 

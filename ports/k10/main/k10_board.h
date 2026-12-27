@@ -93,6 +93,7 @@ void k10_sensors_poll(void);
 
 /* app_camera.c / k10_sentry.c: shared camera, security/wildlife camera */
 bool k10_cam_start(void); /* safe from any task */
+void k10_cam_boot(void);  /* app_main, before anything else takes internal RAM */
 void k10_sentry_poll(void);
 void k10_sentry_web(void *httpd); /* adds the gallery to the web server */
 void k10_sentry_set(bool armed);
