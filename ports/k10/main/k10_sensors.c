@@ -174,6 +174,9 @@ static size_t telem_extra(char *buf, size_t len)
                               strcmp(e.pose, "face down") == 0 ? "facedown" : strcmp(e.pose, "upside down") == 0 ? "upsidedown" : e.pose,
                               e.moving ? 1 : 0);
     }
+    if (o < len) {
+        o += k10_vision_telem(buf + o, len - o);
+    }
     return o < len ? o : len - 1;
 }
 

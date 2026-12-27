@@ -49,7 +49,7 @@ enum {
     CMD_HOME = 1, CMD_CAMERA, CMD_METER, CMD_NETWORK, CMD_SYSINFO, CMD_LIGHTLAB, CMD_LIGHTS_ON, CMD_LIGHTS_OFF,
     CMD_HELP, CMD_LINK_OPEN, CMD_LINK_CLOSE, CMD_REBOOT, CMD_REMOTE, CMD_LOCAL, CMD_CONFIRM,
     CMD_TEMP, CMD_HUMIDITY, CMD_LIGHT, CMD_SENSORS,
-    CMD_SENTRY_ON, CMD_SENTRY_OFF, CMD_PHOTO
+    CMD_SENTRY_ON, CMD_SENTRY_OFF, CMD_PHOTO, CMD_VISION
 };
 
 static const voice_cmd_t cmds[] = {
@@ -84,6 +84,8 @@ static const voice_cmd_t cmds[] = {
     {CMD_SENTRY_OFF, "stop sentry", NULL},
     {CMD_PHOTO, "take a photo", NULL},
     {CMD_PHOTO, "take a picture", NULL},
+    {CMD_VISION, "what do you see", NULL},
+    {CMD_VISION, "open vision", NULL},
     {CMD_HELP, "show commands", NULL},
     {CMD_HELP, "what can you do", NULL},
 };
@@ -363,6 +365,9 @@ static void run_local(const voice_cmd_t *c)
     case CMD_SENTRY_OFF:
         k10_sentry_set(c->id == CMD_SENTRY_ON);
         deck_app_switch("sentry");
+        break;
+    case CMD_VISION:
+        deck_app_switch("vision");
         break;
     case CMD_PHOTO:
         k10_sentry_snap();

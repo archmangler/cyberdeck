@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "esp_camera.h"
 #include "esp_err.h"
 
 /* I2C bus: XL9535 IO expander, sensors, camera control */
@@ -99,6 +100,21 @@ void k10_sentry_web(void *httpd); /* adds the gallery to the web server */
 void k10_sentry_set(bool armed);
 void k10_sentry_snap(void);
 bool k10_sentry_armed(void);
+
+/* k10_vision.cpp / app_vision.c: on-device detection (ESP-DL) */
+typedef struct {
+    int x0, y0, x1, y1; /* box in frame pixels */
+    float score;
+} k10_det_t;
+void k10_vision_init(void);
+bool k10_vision_select(const char *name); /* person, face, cat, dog, off (saved) */
+const char *k10_vision_model(void);
+const char *k10_vision_next(void);
+int k10_vision_detect(const camera_fb_t *fb, k10_det_t *out, int max, uint32_t *ms); /* any task; -1 = off */
+void k10_vision_draw_box(uint8_t *img, int w, int h, const k10_det_t *d, uint16_t color);
+void k10_vision_poll(void);
+size_t k10_vision_telem(char *buf, size_t len);
+const char *k10_vision_seen(void);
 
 /* k10_gateway.c: internet time, status web page, deck password */
 void k10_gateway_init(void);

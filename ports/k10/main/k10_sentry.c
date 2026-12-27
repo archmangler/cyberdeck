@@ -52,16 +52,16 @@ typedef struct {
 } shot_t;
 
 typedef struct {
-    uint8_t armed, sens, motion, shake, sound, light;
+    uint8_t armed, sens, motion, shake, sound, light, ai;
     uint16_t every_min, cooldown_s;
 } settings_t;
 
-static settings_t cfg = {.armed = 0, .sens = 5, .motion = 1, .shake = 1, .sound = 0, .light = 1, .every_min = 0, .cooldown_s = 5};
+static settings_t cfg = {.armed = 0, .sens = 5, .motion = 1, .shake = 1, .sound = 0, .light = 1, .every_min = 0, .cooldown_s = 5, .ai = 0};
 static const uint8_t sens_cells[10] = {0, 80, 50, 32, 22, 15, 10, 7, 5, 3};
 
 static SemaphoreHandle_t lock;
 static shot_t shots[SHOTS];
-static uint32_t next_id = 1, total;
+static uint32_t next_id = 1, total, ignored;
 static volatile bool snap_req;
 static volatile uint32_t announced, last_changed;  /* for the main loop and the screen */
 static volatile bool cam_failed, cam_fail_note;
@@ -241,6 +241,22 @@ static void sentry_task(void *arg)
                 }
             }
             was_moving = e.moving;
+            /* AI filter: motion and light only count if the vision model
+             * finds what it looks for (person, face, cat or dog). */
+            if (cfg.ai && why != NULL && (strcmp(why, "motion") == 0 || strcmp(why, "light") == 0)) {
+                k10_det_t det[8];
+                int n = k10_vision_detect(fb, det, 8, NULL);
+                if (n > 0) {
+                    why = k10_vision_model();
+                    for (int i = 0; i < n; i++) {
+                        k10_vision_draw_box(fb->buf, fb->width, fb->height, &det[i], K10_RGB565(255, 160, 0));
+                    }
+                } else if (n == 0) {
+                    why = NULL;
+                    ignored++;
+                    last_shot = now; /* do not re-check every frame of the same movement */
+                }
+            }
             if (why != NULL && strcmp(why, "timer") == 0) {
                 last_timer = now;
             }
@@ -314,7 +330,11 @@ static void print_status(void)
     if (cfg.every_min) {
         deck_printf("every %u min", cfg.every_min);
     }
-    deck_printf("\r\ncooldown %u s\r\n", cfg.cooldown_s);
+    deck_printf("\r\ncooldown %u s, AI filter %s", cfg.cooldown_s, cfg.ai ? k10_vision_model() : "off");
+    if (cfg.ai) {
+        deck_printf(" (%lu movements ignored)", (unsigned long)ignored);
+    }
+    deck_puts("\r\n");
 }
 
 static void cmd_sentry(int argc, char **argv)
@@ -340,6 +360,18 @@ static void cmd_sentry(int argc, char **argv)
         print_status();
     } else if (strcmp(a, "motion") == 0) {
         on_off("motion", &cfg.motion, argc, argv);
+    } else if (strcmp(a, "ai") == 0) {
+        if (argc == 3 && strcmp(argv[2], "off") != 0) {
+            if (strcmp(argv[2], "on") != 0 && !k10_vision_select(argv[2])) {
+                deck_puts("usage: sentry ai on|off|person|face|cat|dog\r\n");
+                return;
+            }
+            cfg.ai = 1;
+        } else if (argc == 3) {
+            cfg.ai = 0;
+        }
+        save();
+        print_status();
     } else if (strcmp(a, "light") == 0) {
         on_off("light", &cfg.light, argc, argv);
     } else if (strcmp(a, "shake") == 0) {
@@ -375,7 +407,7 @@ static void cmd_sentry(int argc, char **argv)
         print_status();
     } else {
         deck_puts("usage: sentry [on|off|snap|list|clear|sens 1-9|every <min>|cooldown <s>|\r\n"
-                  "               motion|light|shake|sound on|off]\r\n");
+                  "               motion|light|shake|sound on|off|ai on|off|person|face|cat|dog]\r\n");
     }
 }
 
@@ -570,7 +602,7 @@ static void draw(void)
     k10_lcd_fill(8 + 112, 180, 1, 18, AMBER); /* the trigger level */
     snprintf(s, sizeof s, "motion %-3u sens %u   ", c, cfg.sens);
     k10_lcd_text(8, 202, s, DIM, BLACK);
-    snprintf(s, sizeof s, "%s%s%s%s%s", cfg.motion ? "motion " : "", cfg.light ? "light " : "", cfg.shake ? "shake " : "",
+    snprintf(s, sizeof s, "%s%s%s%s%s%s", cfg.ai ? "AI " : "", cfg.motion ? "motion " : "", cfg.light ? "light " : "", cfg.shake ? "shake " : "",
              cfg.sound ? "sound " : "", cfg.every_min ? "timer" : "");
     k10_lcd_text(8, 222, s, DIM, BLACK);
     if (cam_failed) {

@@ -80,9 +80,9 @@ bool deck_port_led_get(unsigned i) { return i < LED_COUNT && led_on[i]; }
 typedef struct {
     bool stable, last_raw, long_sent;
     uint32_t changed_ms, pressed_ms;
-} key_t;
+} k10_key_t;
 
-static void key_update(key_t *k, bool raw, uint16_t source, uint32_t now)
+static void key_update(k10_key_t *k, bool raw, uint16_t source, uint32_t now)
 {
     if (raw != k->last_raw) {
         k->last_raw = raw;
@@ -105,7 +105,7 @@ static void key_update(key_t *k, bool raw, uint16_t source, uint32_t now)
 
 void deck_port_poll(void)
 {
-    static key_t key_a, key_b;
+    static k10_key_t key_a, key_b;
     static uint32_t last_poll;
     uint32_t now = deck_port_millis();
 
@@ -116,6 +116,7 @@ void deck_port_poll(void)
     k10_gateway_poll();
     k10_sensors_poll();
     k10_sentry_poll();
+    k10_vision_poll();
 
     if (now - last_poll < KEY_POLL_MS) {
         return; /* keys sit behind I2C: poll at 100 Hz, not every loop */

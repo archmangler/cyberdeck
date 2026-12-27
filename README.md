@@ -110,7 +110,7 @@ into `ports/k10/components/` (not committed):
 ```
 . ~/.espressif/<your idf>/esp-idf/export.sh    # or wherever your ESP-IDF lives
 cd ports/k10
-./fetch_components.sh        # camera driver and ESP-SR (about 150 MB)
+./fetch_components.sh        # camera driver, ESP-SR and ESP-DL (about 170 MB)
 idf.py set-target esp32s3
 idf.py build flash monitor
 ```
@@ -126,6 +126,7 @@ The launcher lists them; press A to move, hold A to open, hold A again to come h
 | voice | offline voice control: say "Computer", then a command (list below) | A listen now (skip the wake word), B voice on/off | `voice`, `voice commands`, `voice on\|off`, `voice listen` |
 | wifi | network status and scan | A scan, B status | `wifi scan`, `wifi join <name> [password]`, `wifi off`, `telnet on\|off` |
 | env | temperature, humidity, light, pose and motion, large on screen; readings every 2 s | A log to console on/off, B °C/°F | `env`, `env f`, `env c` |
+| vision | live camera with on-device detection boxes (person, face, cat or dog), time per frame and fps | A next model, B take a photo | `vision`, `vision person`, `vision once` |
 | sentry | security / wildlife camera: photos on motion, light change, shake, sound or a timer; motion meter; screen sleeps after 30 s when armed | A arm/disarm, B take a photo (first press wakes the screen) | `sentry ...` (see below) |
 | sysinfo | diagnostics: board, clock, loop health | press to refresh | `stats` |
 | ledlab | diagnostics: LED and button check | press: next pattern | `led` |
@@ -193,6 +194,9 @@ the password: use it on a network you trust.
     `sentry every 10` a photo every 10 minutes (0 = off)
   - `sentry motion|light|shake|sound on|off` choose triggers (sound is off by
     default)
+  - `sentry ai on` (or `sentry ai cat`) adds the AI filter: movement only
+    makes a photo if the vision model finds a person, face, cat or dog in
+    it, and the photo shows its boxes. Wind in the leaves is ignored.
   - With `web on`, `http://<k10-ip>/sentry` shows the photos and
     `/sentry/live.jpg` takes one now. These need the deck password (any user
     name), and are refused until one is set with `passwd`. Plain HTTP: use a
@@ -203,6 +207,16 @@ the password: use it on a network you trust.
     RAM, which the speech models and Wi-Fi also take, so starting it later
     can fail. If it still fails, `cam` prints the error and the largest free
     DMA block.
+- **On-device vision (ESP-DL).** Four small int8 detection models from
+  Espressif's ESP-DL are built in: person (pedestrian_detect), face
+  (human_face_detect, the fastest), cat and dog (ESPDet Pico 224). One is
+  loaded at a time and shared by the vision app, `vision once`, "Computer,
+  what do you see" and the sentry's AI filter; `vision <model>` picks it
+  (saved). When something appears the K10 prints it, sends a
+  `DECK_SRC_VISION` link event (arg = how many) and adds `seen=person:1`
+  to its telemetry. That is the hand-off point for the vision split: the K10
+  does the always-on detection, and a bigger board (the N6) can fetch the
+  photo and run heavier recognition.
 - **Network checks for the deck.** A linked board without Wi-Fi can use the
   K10's: `link run ping 1.1.1.1`, `link run nslookup example.com`.
 
@@ -305,7 +319,7 @@ you trust.
 1. ThreadX plus the 240x240 LCD and touch through LVGL: a real launcher screen.
 2. H573 and N6 link transports (a USART on the Arduino header), so the K10 joins them over the deck link.
 3. microSD (FileX): settings and logs.
-4. K10 roadmap on top of the link: voice front end for the whole deck, Wi-Fi gateway (time, status page), sensors into telemetry, sentry cam (all done), then small on-device vision models, and the physical build.
+4. K10 roadmap on top of the link: voice front end for the whole deck, Wi-Fi gateway (time, status page), sensors into telemetry, sentry cam, small on-device vision models (all done), then the N6 side of the vision split, and the physical build.
 5. Port to the STM32N6570-DK: add `ports/n6570_dk/` and the camera and NPU services.
 6. Security co-processor role on the H573: key storage and signed updates.
 
@@ -315,7 +329,9 @@ DeckOS code in `core/`, `apps/`, `ports/host/`, `ports/k10/` (except the
 font), `tests/` and `tools/` is the project's own. `ports/k10/main/font8x8_basic.h`
 is Daniel Hepper's public-domain 8x8 font. The ES7243E microphone init
 sequence, camera tuning and sensor conversions come from the MIT-licensed
-k10-lua firmware.
+k10-lua firmware. ESP-DL and its detection models (MIT) and esp_new_jpeg
+(Espressif licence) are fetched by `ports/k10/fetch_components.sh`, not
+stored in this repo.
 `ports/k10/components/` (Espressif's esp32-camera, esp_jpeg and esp-dsp,
 Apache-2.0, and esp-sr, under the Espressif MIT licence, for use on Espressif
 chips) is fetched, not committed. The prebuilt K10 image includes the
