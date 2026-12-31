@@ -14,8 +14,8 @@
 #include "deck_port.h"
 #include "h573_mic.h"
 
-#define BUF_LEN 49152u /* 128 ms at 384 kB/s */
-#define SAFE_MS 100u   /* read at least this often, or something was lost */
+#define BUF_LEN 61440u /* 160 ms at 384 kB/s */
+#define SAFE_MS 140u   /* read at least this often, or something was lost */
 
 static uint8_t buf[BUF_LEN] __attribute__((aligned(4)));
 static SAI_HandleTypeDef sai;

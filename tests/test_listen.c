@@ -48,6 +48,13 @@ static double quiet(double t) { (void)t; return 0; }
 static double knock(double t) { return t < 1 ? 0 : 0.3 * exp(-(t - 1) * 60) * sin(2 * M_PI * 400 * t); }
 static double clap(double t) { return t < 1 ? 0 : 0.4 * exp(-(t - 1) * 80) * noise(); }
 static double talk_far(double t) { return 0.001 * sin(2 * M_PI * 300 * t) * (1 + sin(2 * M_PI * 3 * t)); }
+/* Talk as measured on the board: syllables 20 to 30 dB above the pauses. */
+static double chat(double t)
+{
+    double syl = pow(fabs(sin(2 * M_PI * 2.1 * t)), 3) * (0.25 + 0.75 * fabs(sin(2 * M_PI * 0.23 * t)));
+    return fmod(t, 3.7) > 3 ? 0 : 0.004 * syl * (sin(2 * M_PI * 1300 * t) + sin(2 * M_PI * 2100 * t));
+}
+static double chat_clap(double t) { return chat(t) + clap(t); }
 static double fan(double t) { return t < 1 ? 0 : 0.05 * noise(); }
 static double fade_in(double t) { return 0.03 * noise() * (t < 40 ? pow(10, -(40 - t) / 20) : 1); }
 static double whine(double t) { return tone(19200, t, 0.004); }
@@ -97,7 +104,7 @@ static void make(double seconds) /* second-order one-bit modulator */
     for (int i = 0; i < n; i++) {
         double t = now_s - sound_t0 + (double)i / 192000;
         s_prev = s_cur;
-        s_cur = sound(t) + room_level * noise();
+        s_cur = sound(t) + room_level * noise() + 0.02; /* real ones have an offset too */
         for (int b = 0; b < 2; b++) {
             uint8_t v = 0;
             for (int k = 0; k < 8; k++) {
@@ -232,6 +239,13 @@ int main(int argc, char **argv)
         CHECK(heard(talk_far, 10) == 0);
         CHECK(heard(fan, 20) == 10); /* once, then it is the usual level */
         CHECK(heard(fade_in, 45) == 0);
+        room_level = 0.0001;         /* talk sets it off when it starts, if at all */
+        CHECK(heard(chat, 8) % 10 == 0);
+        sounds = 0;
+        play(chat, 40);
+        CHECK(sounds == 0);
+        play(chat_clap, 3);
+        CHECK(sounds == 1);
         room_level = 0.02;           /* a noisy room hides a faint knock, not a clap */
         CHECK(heard(clap, 3) == 10);
         room_level = 0.002;
@@ -242,7 +256,7 @@ int main(int argc, char **argv)
     }
     if (part == 0 || part == 3) { /* the K10's own voice */
         hush_from = 1.1; hush_to = 5;     /* the announcement comes 100 ms late */
-        CHECK(heard(knock, 6) == 0 && st->muted == 1);
+        CHECK(heard(knock, 6) == 0 && st->muted == 2); /* once in the quiet before it, too */
         hush_from = 0; hush_to = 0.5;     /* long over when it knocks: 0.4 + 1 s */
         CHECK(heard(knock, 1.2) == 0);
         hush_from = -1;

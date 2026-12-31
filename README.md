@@ -158,7 +158,7 @@ microphone has no clock and is asleep. Sound is reduced to levels and a tone
 frequency as it arrives; it is never stored, printed or sent. This is enforced
 by the firmware, not by hardware.
 
-- **Tripwire:** logs a jump well above the room's usual level. The linked K10
+- **Tripwire:** logs a jump well above the usual loud moments in the room. The linked K10
   says "Warning." and takes a photo. The K10 announces its own beeps and speech
   over the link so they do not count, for two minutes at most.
 - **Beacon detector:** logs a clear tone from 17.5 to 21 kHz that jumps between

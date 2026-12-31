@@ -73,7 +73,7 @@ static float lut[TAPS][256];
 static uint8_t hist[TAPS];      /* newest bytes, as a ring */
 static unsigned hist_at, in_group;
 static float ring[N];           /* newest samples, as a ring */
-static unsigned ring_at, fresh;
+static unsigned ring_at, fresh, stale; /* stale: spectra to skip, their samples are not all real */
 static float window[N], cos_t[N / 2], sin_t[N / 2];
 static float re[N], im[N], power[N / 2];
 static float power_scale;
@@ -161,6 +161,10 @@ static void spectrum(void)
     }
 }
 
+/* Whole numbers only: the board's printf() has no %f. */
+static int whole(float v) { return (int)(v < 0 ? v - 0.5f : v + 0.5f); }
+static int tenth_khz(float hz) { return whole(hz / 100.0f); }
+
 static float db(float p) { return 10.0f * log10f(p + 1e-14f); }
 
 /* ---------------------------------------------------------- tripwire */
@@ -189,6 +193,7 @@ void deck_listen_hush(void)
             deck_log(DECK_LOG_WARN, "MIC", "muted too long, listening again");
         }
     }
+    st.muted += st.tripwire && !trip.refused && (!trip.hushed || now - trip.hush_ms >= HUSH_MS);
     trip.hushed = true;
     trip.hush_ms = now;
 }
@@ -205,7 +210,6 @@ static void tripwire(uint32_t now)
     if (hush_active(now)) {
         if (trip.pending) {
             trip.pending = false;
-            st.muted++;
         }
         return; /* the K10's voice must not become the room's usual level */
     }
@@ -225,8 +229,9 @@ static void tripwire(uint32_t now)
     if (trip.pending && over > trip.loudest) {
         trip.loudest = over;
     }
-    /* Follows the room: quickly at first, then over some seconds. */
-    st.quiet_db += over * HOP_MS / (settled ? 5000.0f : 500.0f);
+    /* How loud the room's louder moments are: up in a second or two, down over
+     * many, so that talk and its pauses do not count as sudden. */
+    st.quiet_db += over * HOP_MS / (!settled ? 500.0f : over > 0 ? 1500.0f : 15000.0f);
 
     if (trip.pending && now - trip.pending_ms >= TRIP_WAIT_MS) {
         trip.pending = false;
@@ -327,7 +332,7 @@ static void beacon(uint32_t now)
         if (now - bc.steady_from_ms >= STEADY_MS && (!bc.steady_said || now - bc.steady_said_ms >= STEADY_EVERY_MS)) {
             bc.steady_said = true;
             bc.steady_said_ms = now;
-            deck_log(DECK_LOG_INFO, "MIC", "steady %.1f kHz tone, not a beacon", (double)(st.tone_hz / 1000.0f));
+            deck_log(DECK_LOG_INFO, "MIC", "steady %d.%d kHz tone, not a beacon", tenth_khz(st.tone_hz) / 10, tenth_khz(st.tone_hz) % 10);
         }
     } else if (bc.pitch != 0) {
         bc.silent++;
@@ -341,8 +346,9 @@ static void beacon(uint32_t now)
         if (!bc.active) {
             bc.active = true;
             st.beacons++;
-            deck_log(DECK_LOG_WARN, "MIC", "ultrasonic beacon, near %.1f kHz",
-                     (double)((float)bc.pitch * FS / (float)N / 1000.0f));
+            deck_log(DECK_LOG_WARN, "MIC", "ultrasonic beacon, near %d.%d kHz",
+                     tenth_khz((float)bc.pitch * FS / (float)N) / 10,
+                     tenth_khz((float)bc.pitch * FS / (float)N) % 10);
             if (on_alert != NULL) {
                 on_alert(DECK_LISTEN_BEACON);
             }
@@ -364,6 +370,7 @@ static void forget(void) /* what was heard, and all that was learned from it */
     memset(im, 0, sizeof im);
     memset(power, 0, sizeof power);
     hist_at = in_group = ring_at = fresh = 0;
+    stale = N / HOP + 1u;
 }
 
 static void apply(void)
@@ -415,6 +422,10 @@ static bool feed(uint8_t b)
         return false;
     }
     fresh = 0;
+    if (stale > 0) {
+        stale--;
+        return false;
+    }
     return true;
 }
 
@@ -426,11 +437,11 @@ static void meter(uint32_t now)
     if ((int32_t)(now - meter_next) >= 0) {
         meter_next = now + 1000u;
         if (st.tone_hz > 0) {
-            deck_printf(" tone %5.0f Hz at %.0f dB, room %.0f dB\r\n", (double)st.tone_hz, (double)st.tone_db,
-                        (double)st.level_db);
+            deck_printf(" tone %5d Hz at %d dB, room %d dB\r\n", whole(st.tone_hz), whole(st.tone_db),
+                        whole(st.level_db));
         } else {
-            deck_printf(" no tone from 17.5 to 21 kHz (%.0f dB), room %.0f dB\r\n", (double)st.tone_db,
-                        (double)st.level_db);
+            deck_printf(" no tone from 17.5 to 21 kHz (%d dB), room %d dB\r\n", whole(st.tone_db),
+                        whole(st.level_db));
         }
     }
     if ((int32_t)(now - meter_until) >= 0) {
@@ -480,13 +491,13 @@ static void print_status(void)
     deck_printf("listen: microphone %s, tripwire %s, beacon %s\r\n", st.live ? "LIVE" : "off", st.tripwire ? "on" : "off",
                 st.beacon ? "on" : "off");
     if (st.live) {
-        deck_printf(" level %.0f dB, usual %.0f dB, trips at +%.0f dB (sens %u)\r\n", (double)st.level_db,
-                    (double)st.quiet_db, (double)trip_margin(), sens);
+        deck_printf(" level %d dB, usual %d dB, trips at +%d dB (sens %u)\r\n", whole(st.level_db),
+                    whole(st.quiet_db), whole(trip_margin()), sens);
         if (st.tone_hz > 0) {
-            deck_printf(" high tone %.0f Hz at %.0f dB\r\n", (double)st.tone_hz, (double)st.tone_db);
+            deck_printf(" high tone %d Hz at %d dB\r\n", whole(st.tone_hz), whole(st.tone_db));
         }
     }
-    deck_printf(" trips %lu, ignored as the K10's %lu, beacons %lu, gaps %lu\r\n", (unsigned long)st.trips,
+    deck_printf(" trips %lu, K10 sounds ignored %lu, beacons %lu, gaps %lu\r\n", (unsigned long)st.trips,
                 (unsigned long)st.muted, (unsigned long)st.beacons, (unsigned long)st.gaps);
 }
 

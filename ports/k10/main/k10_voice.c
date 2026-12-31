@@ -498,7 +498,8 @@ static void announce_noise(void)
     uint32_t now = deck_port_millis();
     if (is && (!was || now - said_ms >= 400u) && k10_node_linked()) {
         char v[4];
-        if (deck_telem_get(deck_link_status()->peer_telem, "mic", v, sizeof v)) { /* knows the word */
+        const char *telem = deck_link_status()->peer_telem; /* empty in a link's first seconds */
+        if (telem[0] == '\0' || deck_telem_get(telem, "mic", v, sizeof v)) { /* knows the word */
             deck_link_send_intent("hush");
         }
         said_ms = now;

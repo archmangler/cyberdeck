@@ -23,7 +23,7 @@ typedef struct {
     bool live;          /* the microphone is running */
     bool tripwire, beacon;
     float level_db;     /* loudness now, dB below full scale */
-    float quiet_db;     /* the room's usual level */
+    float quiet_db;     /* how loud the room's louder moments usually are */
     float tone_hz, tone_db; /* strongest tone from 17.5 to 21 kHz, 0 if none stands out */
     uint32_t trips, beacons, muted; /* counts since reset */
     uint32_t gaps;
