@@ -96,6 +96,37 @@ void deck_printf(const char *fmt, ...)
     ;
 void deck_puts(const char *s);
 
+/* -------------------------------------------------------- operations log */
+
+typedef enum { DECK_LOG_INFO, DECK_LOG_WARN, DECK_LOG_ERROR } deck_log_sev_t;
+
+#ifndef DECK_LOG_LEN
+#define DECK_LOG_LEN 256u /* entries kept in RAM, about 56 bytes each */
+#endif
+#define DECK_LOG_COLS 40 /* widest line deck_log_wrap() makes */
+
+typedef struct {
+    uint32_t time_ms;
+    uint8_t sev;   /* deck_log_sev_t */
+    char tag[5];   /* SYS, APP, BTN, LED, CMD, LINK, TIME, DO */
+    char text[46];
+} deck_log_entry_t;
+
+/* Main loop only. Never log secrets: the log is shown on screen. */
+void deck_log(deck_log_sev_t sev, const char *tag, const char *fmt, ...)
+#if defined(__GNUC__)
+    __attribute__((format(printf, 3, 4)))
+#endif
+    ;
+uint32_t deck_log_total(void); /* entries ever logged; changes when there is news */
+uint32_t deck_log_first(void); /* oldest entry still kept */
+const deck_log_entry_t *deck_log_get(uint32_t seq); /* NULL if gone */
+void deck_log_clear(void);
+void deck_log_time(uint32_t at_ms, char out[9]); /* "hh:mm:ss" */
+unsigned deck_log_wrap(const deck_log_entry_t *e, unsigned cols, char lines[][DECK_LOG_COLS + 1], unsigned max);
+void deck_log_init(void); /* registers the "log" command */
+void deck_log_tick(uint32_t now_ms);
+
 /* ----------------------------------------------------------------- shell */
 
 typedef struct {

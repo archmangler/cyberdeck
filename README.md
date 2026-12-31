@@ -17,7 +17,7 @@ core/include/deck_link.h  deck link: board-to-board protocol (events, remote com
 core/src/                 the portable core (no hardware code)
 apps/                     launcher, sysinfo, ledlab, and the app table (apps.c)
 ports/host/               runs DeckOS in a macOS or Linux terminal (link over TCP or serial)
-ports/h573i_dk/           STM32H573I-DK firmware (clock, BSP, UART console)
+ports/h573i_dk/           STM32H573I-DK firmware (clock, BSP, UART console, LCD)
 ports/k10/                UNIHIKER K10 firmware (ESP-IDF; USB + telnet console, LCD, camera, mic, voice, Wi-Fi, link)
 tests/test_core.c         host unit tests for the core
 tools/fetch_vendor.sh     fetches the parts of ST's STM32CubeH5 the firmware needs
@@ -33,7 +33,12 @@ tools/fetch_vendor.sh     fetches the parts of ST's STM32CubeH5 the firmware nee
   a long press means "home". In the launcher, short press moves the cursor
   and long press opens the app.
 - **Shell** on the serial console: `help`, `apps`, `run <app>`, `home`,
-  `led`, `btn [long]`, `stats`, `version`, `reboot`.
+  `led`, `btn [long]`, `stats`, `version`, `reboot`, `log`.
+- **Operations log** (`deck_log()`): short, timestamped entries for boots,
+  app switches, buttons, LED changes, commands, intents and link events, kept
+  in a RAM ring (256 entries; 32 on the K10) and lost on reset. `log [<n>|all|clear]`
+  prints it; `!` marks a warning, `*` an error. Commands added by boards and
+  apps are logged by name only, because their arguments can hold passwords.
 - **Telemetry** counts loop rate, events, drops, app switches and the slowest
   app tick, so any app can show what is happening under the hood.
 
@@ -80,6 +85,28 @@ Mac caveat: some Apple Silicon USB-C ports cannot talk to STLINK-V3 probes
 reliably (ST FAQ: "Possible communication failure between STLINK-V3 and some
 recent computers"). If flashing fails with `DEV_USB_COMM_ERR`, connect
 through a USB 3.0 hub or dock. See the bring-up log in the plan doc.
+
+If CubeProgrammer stops with `Fail to read NVM Size`, connect with `mode=UR`
+(as `make flash-h573` does) instead of `mode=HOTPLUG`. If the board starts in
+ST's bootloader (silent console), slide the BOOT0 switch away from the RESET
+button and press RESET.
+
+### The H573I-DK screen
+
+The 240x240 LCD shows the operations log: a status bar (uptime or time of day,
+loop rate, dropped events, link) above the newest entries, green for normal,
+amber for warnings and red for errors. The `screen` command controls it:
+
+| Command | Does |
+| --- | --- |
+| `screen log` | operations log (default) |
+| `screen console` | mirror of the serial console, including anything typed |
+| `screen rotate` | turn the picture by a quarter turn, until the next reset |
+| `screen dump` | print the screen's text on the console |
+| `screen check` | redraw, read pixels back from the panel and compare them |
+
+To change the default orientation, edit `orientation` in
+`ports/h573i_dk/Src/h573_screen.c`.
 
 ## UNIHIKER K10
 
@@ -327,7 +354,7 @@ you trust.
 
 ## Next steps
 
-1. ThreadX plus the 240x240 LCD and touch through LVGL: a real launcher screen.
+1. ThreadX plus touch and LVGL on the 240x240 LCD (text log done): a real launcher screen.
 2. H573 and N6 link transports (a USART on the Arduino header), so the K10 joins them over the deck link.
 3. microSD (FileX): settings and logs.
 4. K10 roadmap on top of the link: voice front end for the whole deck, Wi-Fi gateway (time, status page), sensors into telemetry, sentry cam, small on-device vision models (all done), then the N6 side of the vision split, and the physical build.

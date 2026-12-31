@@ -8,7 +8,7 @@
 
 CORE_SRCS := core/src/deck_event.c core/src/deck_app.c core/src/deck_console.c \
              core/src/deck_shell.c core/src/deck_telemetry.c core/src/deck_main.c \
-             core/src/deck_link.c core/src/deck_intent.c core/src/deck_time.c
+             core/src/deck_link.c core/src/deck_intent.c core/src/deck_time.c core/src/deck_log.c
 APP_SRCS  := apps/apps.c apps/launcher.c apps/sysinfo.c apps/ledlab.c
 
 HOST_CC     ?= cc

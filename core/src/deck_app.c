@@ -42,6 +42,9 @@ static void switch_to(const deck_app_t *app)
         current->exit();
     }
     current = app;
+    if (app != NULL) {
+        deck_log(DECK_LOG_INFO, "APP", "open %s", app->name);
+    }
     deck_stats.app_switches++;
     if (current != NULL && current->enter != NULL) {
         current->enter();
@@ -69,6 +72,7 @@ void deck_apps_init(void)
     for (size_t i = 0; deck_apps[i] != NULL; i++) {
         if (deck_apps[i]->init != NULL && deck_apps[i]->init() != 0) {
             deck_printf("deck: app '%s' failed to init\r\n", deck_apps[i]->name);
+            deck_log(DECK_LOG_ERROR, "APP", "%s failed to start", deck_apps[i]->name);
         }
     }
 }

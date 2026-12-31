@@ -22,14 +22,17 @@ BSP_DIR  := $(CUBE_H5)/Drivers/BSP/STM32H573I-DK
 
 HAL_SRCS := $(addprefix $(HAL_DIR)/Src/stm32h5xx_hal, .c _cortex.c _rcc.c _rcc_ex.c _gpio.c \
               _pwr.c _pwr_ex.c _flash.c _flash_ex.c _uart.c _uart_ex.c _icache.c \
-              _dma.c _dma_ex.c _exti.c)
-BSP_SRCS := $(BSP_DIR)/stm32h573i_discovery.c
+              _dma.c _dma_ex.c _exti.c _sram.c) \
+            $(HAL_DIR)/Src/stm32h5xx_ll_fmc.c
+ST7789   := $(CUBE_H5)/Drivers/BSP/Components/st7789h2
+BSP_SRCS := $(BSP_DIR)/stm32h573i_discovery.c $(BSP_DIR)/stm32h573i_discovery_lcd.c \
+            $(ST7789)/st7789h2.c $(ST7789)/st7789h2_reg.c
 
 DECK_SRCS := $(addprefix $(ROOT)/core/src/, deck_event.c deck_app.c deck_console.c \
-               deck_shell.c deck_telemetry.c deck_main.c deck_link.c deck_intent.c deck_time.c) \
+               deck_shell.c deck_telemetry.c deck_main.c deck_link.c deck_intent.c deck_time.c deck_log.c) \
              $(addprefix $(ROOT)/apps/, apps.c launcher.c sysinfo.c ledlab.c)
 
-PORT_SRCS := Src/main.c Src/port_h573.c Src/stm32h5xx_it.c Src/system_stm32h5xx.c
+PORT_SRCS := Src/main.c Src/port_h573.c Src/h573_screen.c Src/stm32h5xx_it.c Src/system_stm32h5xx.c
 ASM_SRCS  := Startup/startup_stm32h573iikxq.s
 
 SRCS := $(PORT_SRCS) $(DECK_SRCS) $(HAL_SRCS) $(BSP_SRCS)
@@ -40,6 +43,7 @@ vpath %.s $(sort $(dir $(ASM_SRCS)))
 MCU     := -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard
 DEFS    := -DUSE_HAL_DRIVER -DSTM32H573xx
 INCS    := -IInc -I$(ROOT)/core/include -I$(HAL_DIR)/Inc -I$(BSP_DIR) \
+           -I$(ROOT)/ports/k10/main \
            -I$(CUBE_H5)/Drivers/CMSIS/Device/ST/STM32H5xx/Include -I$(CUBE_H5)/Drivers/CMSIS/Include
 CFLAGS  := $(MCU) $(DEFS) $(INCS) -std=gnu11 -Os -g3 -Wall -ffunction-sections -fdata-sections
 LDFLAGS := $(MCU) -TSTM32H573IIKXQ_FLASH.ld --specs=nano.specs --specs=nosys.specs \
@@ -49,7 +53,7 @@ LDFLAGS := $(MCU) -TSTM32H573IIKXQ_FLASH.ld --specs=nano.specs --specs=nosys.spe
 all: check-vendor $(BUILD)/$(TARGET).hex $(BUILD)/$(TARGET).bin size
 
 check-vendor:
-	@test -d $(HAL_DIR)/Src || { echo "STM32CubeH5 not found at $(CUBE_H5). Run tools/fetch_vendor.sh from the repo root."; exit 1; }
+	@test -d $(HAL_DIR)/Src -a -d $(ST7789) || { echo "STM32CubeH5 not found at $(CUBE_H5). Run tools/fetch_vendor.sh from the repo root."; exit 1; }
 
 $(BUILD)/obj/%.o: %.c | $(BUILD)/obj
 	$(CC) $(CFLAGS) -c $< -o $@

@@ -1,12 +1,14 @@
 /* DeckOS port for the STM32H573I-DK (MB1677).
  *   console  USART1 (PA9/PA10) -> ST-LINK virtual COM port, 115200 8N1
  *   LEDs     LD1 green, LD2 orange, LD3 red, LD4 blue (via the ST BSP)
+ *   screen   240x240 LCD: operations log or console mirror (h573_screen.c)
  *   button   B2 "USER" (PC13), active high; short and long press events
  *   timing   SysTick 1 ms (HAL), DWT cycle counter for microseconds */
 #include "main.h"
 
 #include "deck.h"
 #include "deck_port.h"
+#include "h573_screen.h"
 
 #define RX_BUF_LEN 128u            /* power of two */
 #define DEBOUNCE_MS 20u
@@ -20,6 +22,23 @@ static const Led_TypeDef led_map[] = {LED1, LED2, LED3, LED4};
 #define LED_N (sizeof led_map / sizeof led_map[0])
 
 /* ------------------------------------------------------------- init */
+
+static void log_reset_reason(void)
+{
+    /* Every reset also pulls the reset pin low, so test that flag last. */
+    if (__HAL_RCC_GET_FLAG(RCC_FLAG_IWDGRST) || __HAL_RCC_GET_FLAG(RCC_FLAG_WWDGRST)) {
+        deck_log(DECK_LOG_WARN, "SYS", "reset by watchdog");
+    } else if (__HAL_RCC_GET_FLAG(RCC_FLAG_LPWRRST)) {
+        deck_log(DECK_LOG_WARN, "SYS", "reset by low-power fault");
+    } else if (__HAL_RCC_GET_FLAG(RCC_FLAG_SFTRST)) {
+        deck_log(DECK_LOG_INFO, "SYS", "reset by software");
+    } else if (__HAL_RCC_GET_FLAG(RCC_FLAG_BORRST)) {
+        deck_log(DECK_LOG_INFO, "SYS", "power on");
+    } else {
+        deck_log(DECK_LOG_INFO, "SYS", "reset pin");
+    }
+    __HAL_RCC_CLEAR_RESET_FLAGS();
+}
 
 void deck_port_init(void)
 {
@@ -47,6 +66,9 @@ void deck_port_init(void)
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
     DWT->CYCCNT = 0;
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+
+    log_reset_reason();
+    h573_screen_init();
 }
 
 /* --------------------------------------------------------- console */
@@ -77,6 +99,7 @@ void USART1_IRQHandler(void)
 void deck_port_write(const char *s, size_t len)
 {
     HAL_UART_Transmit(&hcom_uart[COM1], (const uint8_t *)s, (uint16_t)len, 100);
+    h573_screen_write(s, len);
 }
 
 int deck_port_getc(void)
@@ -120,6 +143,8 @@ bool deck_port_led_get(unsigned i)
 
 void deck_port_poll(void)
 {
+    h573_screen_poll();
+
     static bool stable, last_raw;
     static uint32_t changed_ms, pressed_ms;
     static bool long_sent;

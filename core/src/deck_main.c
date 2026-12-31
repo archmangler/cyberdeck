@@ -18,6 +18,8 @@ void deck_init(void)
 {
     deck_event_reset();
     banner();
+    deck_log(DECK_LOG_INFO, "SYS", "boot, DeckOS " DECK_VERSION);
+    deck_log_init();
     deck_link_init();
     deck_intent_init();
     deck_time_init();
@@ -44,6 +46,10 @@ void deck_step(void)
     while (deck_event_pop(&ev)) {
         busy = true;
         deck_link_on_event(&ev);
+        if (ev.type == DECK_EV_BUTTON || ev.type == DECK_EV_BUTTON_LONG) {
+            deck_log(DECK_LOG_INFO, "BTN", "%s%u %s", (ev.source & DECK_SRC_REMOTE) ? "peer " : "",
+                     (unsigned)(ev.source & ~DECK_SRC_REMOTE), ev.type == DECK_EV_BUTTON ? "press" : "hold");
+        }
         const deck_app_t *app = deck_app_current();
         /* Long press of button 0 is "home", except in the launcher itself,
          * which uses it to open the selected app. */
@@ -69,6 +75,7 @@ void deck_step(void)
 
     deck_telemetry_tick(now);
     deck_link_tick(now);
+    deck_log_tick(now);
 
     if (!busy) {
         deck_port_idle();

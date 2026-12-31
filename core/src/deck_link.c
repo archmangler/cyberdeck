@@ -209,6 +209,7 @@ static void run_remote(const uint8_t *p, size_t len)
     line[len] = '\0';
     deck_printf("\r\nlink: peer runs '%s'\r\n", line);
     in_remote_cmd = true;
+    deck_log(DECK_LOG_INFO, "LINK", "peer runs a command");
     deck_console_set_tee(tee_out);
     deck_shell_exec(line);
     deck_console_set_tee(NULL);
@@ -263,6 +264,7 @@ static void handle_frame(const uint8_t *f, size_t len, uint32_t now)
             time_due = true; /* share our clock with the new peer */
             deck_printf("\r\nlink: up, peer %s (DeckOS %s) over %s\r\n", st.peer_board, st.peer_version,
                         st.transport);
+            deck_log(DECK_LOG_INFO, "LINK", "up: %s", st.peer_board);
             deck_shell_prompt();
         }
         return;
@@ -320,6 +322,7 @@ static void handle_frame(const uint8_t *f, size_t len, uint32_t now)
             size_t take = n - 1 < sizeof intent - 1 ? n - 1 : sizeof intent - 1;
             memcpy(intent, p + 1, take);
             intent[take] = '\0';
+            deck_log(DECK_LOG_INFO, "LINK", "peer asks: %s", intent);
             bool ok = deck_intent_run(intent, msg, sizeof msg);
             deck_printf("\r\nlink: %s asks '%s': %s\r\n", st.peer_board[0] ? st.peer_board : "peer", intent, msg);
             uint8_t ack[2 + 80];
@@ -352,6 +355,7 @@ static void handle_frame(const uint8_t *f, size_t len, uint32_t now)
             if (!had && deck_time_get(NULL, NULL)) {
                 char t[40];
                 deck_time_format(t, sizeof t);
+                deck_log(DECK_LOG_INFO, "TIME", "set from %s", st.peer_board);
                 deck_printf("\r\nlink: time from %s: %s\r\n", st.peer_board, t);
                 deck_shell_prompt();
             }
@@ -388,6 +392,7 @@ void deck_link_detach(void)
 {
     if (st.up) {
         deck_puts("\r\nlink: down\r\n");
+        deck_log(DECK_LOG_WARN, "LINK", "down");
     }
     tx_fn = NULL;
     st.attached = st.up = false;
@@ -440,6 +445,7 @@ void deck_link_tick(uint32_t now)
         st.up = false;
         waiting_output = false;
         deck_printf("\r\nlink: lost %s\r\n", st.peer_board);
+        deck_log(DECK_LOG_WARN, "LINK", "lost %s", st.peer_board);
         deck_shell_prompt();
         return;
     }

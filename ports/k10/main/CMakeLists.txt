@@ -11,6 +11,7 @@ idf_component_register(
         ${DECK}/core/src/deck_console.c ${DECK}/core/src/deck_shell.c
         ${DECK}/core/src/deck_telemetry.c ${DECK}/core/src/deck_main.c
         ${DECK}/core/src/deck_link.c ${DECK}/core/src/deck_intent.c ${DECK}/core/src/deck_time.c
+        ${DECK}/core/src/deck_log.c
         ${DECK}/apps/launcher.c
         ${DECK}/apps/sysinfo.c ${DECK}/apps/ledlab.c
     INCLUDE_DIRS . ${DECK}/core/include
@@ -20,3 +21,6 @@ idf_component_register(
              esp_driver_i2s esp_driver_uart esp_driver_gpio esp32-camera esp_wifi esp_netif esp_event nvs_flash lwip esp-sr esp_http_server mbedtls
              esp_driver_tsens esp-dl pedestrian_detect human_face_detect cat_detect dog_detect
 )
+
+# Internal RAM is tight on the K10: keep a short operations log.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE DECK_LOG_LEN=32u)

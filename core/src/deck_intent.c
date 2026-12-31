@@ -14,7 +14,7 @@ static void reply(char *msg, size_t len, const char *text)
     }
 }
 
-bool deck_intent_run(const char *intent, char *msg, size_t msg_len)
+static bool run_intent(const char *intent, char *msg, size_t msg_len)
 {
     if (strcmp(intent, "home") == 0) {
         deck_app_home();
@@ -49,6 +49,13 @@ bool deck_intent_run(const char *intent, char *msg, size_t msg_len)
         snprintf(msg, msg_len, "unknown intent '%s'", intent);
     }
     return false;
+}
+
+bool deck_intent_run(const char *intent, char *msg, size_t msg_len)
+{
+    bool ok = run_intent(intent, msg, msg_len);
+    deck_log(ok ? DECK_LOG_INFO : DECK_LOG_WARN, "DO", "%s%s", ok ? "" : "failed: ", intent);
+    return ok;
 }
 
 static void cmd_do(int argc, char **argv)

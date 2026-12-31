@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -68,7 +69,9 @@ static void cmd_led(int argc, char **argv)
         deck_port_led_set((unsigned)idx, !deck_port_led_get((unsigned)idx));
     } else {
         deck_puts("usage: led [<n> on|off|toggle]\r\n");
+        return;
     }
+    deck_log(DECK_LOG_INFO, "LED", "led%lu %s", idx, deck_port_led_get((unsigned)idx) ? "on" : "off");
 }
 
 static void cmd_btn(int argc, char **argv)
@@ -185,6 +188,18 @@ int deck_shell_split(char *s, char **argv, int max)
     return argc;
 }
 
+/* Built-in commands are logged in full. Commands that boards and apps add are
+ * logged by name only: their arguments can hold secrets (a Wi-Fi password). */
+static void log_builtin(int argc, char **argv)
+{
+    char text[sizeof((deck_log_entry_t *)0)->text];
+    size_t o = 0;
+    for (int i = 0; i < argc && o < sizeof text; i++) {
+        o += (size_t)snprintf(text + o, sizeof text - o, i > 0 ? " %s" : "%s", argv[i]);
+    }
+    deck_log(DECK_LOG_INFO, "CMD", "%s", text);
+}
+
 void deck_shell_exec(char *cmdline)
 {
     char *argv[DECK_SHELL_MAX_ARGS];
@@ -194,6 +209,7 @@ void deck_shell_exec(char *cmdline)
     }
     for (size_t i = 0; i < sizeof commands / sizeof commands[0]; i++) {
         if (strcmp(argv[0], commands[i].name) == 0) {
+            log_builtin(argc, argv);
             commands[i].run(argc, argv);
             return;
         }
@@ -201,11 +217,13 @@ void deck_shell_exec(char *cmdline)
     for (size_t t = 0; t < extra_count; t++) {
         for (size_t i = 0; i < extra[t].count; i++) {
             if (strcmp(argv[0], extra[t].cmds[i].name) == 0) {
+                deck_log(DECK_LOG_INFO, "CMD", "%s%s", argv[0], argc > 1 ? " ..." : "");
                 extra[t].cmds[i].run(argc, argv);
                 return;
             }
         }
     }
+    deck_log(DECK_LOG_WARN, "CMD", "unknown command");
     deck_printf("unknown command: %s (try 'help')\r\n", argv[0]);
 }
 

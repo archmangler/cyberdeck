@@ -386,6 +386,86 @@ static void test_link_session(void)
     CHECK(!deck_link_status()->attached);
 }
 
+static void cmd_secret(int argc, char **argv) { (void)argc; (void)argv; }
+static const deck_cmd_t secret_cmds[] = {{"joinnet", "takes a password", cmd_secret}};
+
+static const deck_log_entry_t *last_log(void) { return deck_log_get(deck_log_total() - 1); }
+
+static void test_log(void)
+{
+    char l[8][DECK_LOG_COLS + 1];
+
+    /* severity, tag and text are kept; control characters are not */
+    deck_log(DECK_LOG_WARN, "LINK", "lost %s", "a\x1b[2Jb");
+    CHECK(last_log()->sev == DECK_LOG_WARN && strcmp(last_log()->tag, "LINK") == 0);
+    CHECK(strcmp(last_log()->text, "lost a?[2Jb") == 0);
+
+    /* clear, then overfill: only the newest entries stay */
+    deck_log_clear();
+    CHECK(deck_log_first() == deck_log_total() && deck_log_get(deck_log_first()) == NULL);
+    uint32_t start = deck_log_total();
+    for (unsigned i = 0; i < DECK_LOG_LEN + 5u; i++) {
+        deck_log(DECK_LOG_INFO, "SYS", "n%u", i);
+    }
+    CHECK(deck_log_first() == start + 5u && deck_log_get(start + 4u) == NULL);
+    CHECK(strcmp(deck_log_get(start + 5u)->text, "n5") == 0);
+
+    /* wrapping: whole words, indented, never wider than asked */
+    deck_log(DECK_LOG_INFO, "APP", "one two three four five six seven");
+    unsigned n = deck_log_wrap(last_log(), 30, l, 8);
+    CHECK(n == 2 && strstr(l[0], " APP  one two three") != NULL);
+    CHECK(strcmp(l[1], "         four five six seven") == 0);
+    deck_log(DECK_LOG_INFO, "APP", "%s", "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrs");
+    n = deck_log_wrap(last_log(), 30, l, 8);
+    CHECK(n == 3);
+    for (unsigned i = 0; i < n; i++) {
+        CHECK(strlen(l[i]) <= 30);
+    }
+    CHECK(deck_log_wrap(last_log(), 30, l, 1) == 1);
+    deck_log(DECK_LOG_INFO, "SYS", "%s", "");
+    CHECK(deck_log_wrap(last_log(), 30, l, 8) == 1);
+
+    /* added commands are logged without their arguments */
+    CHECK(deck_shell_register(secret_cmds, 1) == 0);
+    char j[] = "joinnet home hunter2";
+    deck_shell_exec(j);
+    CHECK(strcmp(last_log()->text, "joinnet ...") == 0);
+    char u[] = "hunter2";
+    deck_shell_exec(u);
+    CHECK(last_log()->sev == DECK_LOG_WARN && strstr(last_log()->text, "hunter2") == NULL);
+    char led[] = "led 1 on";
+    deck_shell_exec(led);
+    CHECK(strcmp(last_log()->text, "led1 on") == 0);
+    CHECK(strcmp(deck_log_get(deck_log_total() - 2)->text, "led 1 on") == 0);
+
+    /* the log command */
+    deck_log_init();
+    clear_out();
+    char c[] = "log 2";
+    deck_shell_exec(c);
+    CHECK(strstr(out, "led1 on") != NULL && strstr(out, "CMD  log ...") != NULL);
+    CHECK(strstr(out, "CMD  led 1 on") == NULL); /* only the last two */
+    clear_out();
+    char bad[] = "log 5x";
+    deck_shell_exec(bad);
+    CHECK(strstr(out, "usage: log") != NULL);
+
+    /* dropped events become one warning */
+    fake_ms += 5000;
+    deck_stats.events_dropped += 3;
+    deck_log_tick(fake_ms);
+    CHECK(last_log()->sev == DECK_LOG_WARN && strstr(last_log()->text, "events dropped") != NULL);
+    uint32_t t = deck_log_total();
+    deck_log_tick(fake_ms + 2000);
+    CHECK(deck_log_total() == t);
+
+    /* the clock is known by now (UTC+7): entries show local time of day */
+    char hms[9];
+    deck_time_set(1798250000u, 420, true); /* 01:53:20 UTC */
+    deck_log_time(deck_port_millis(), hms);
+    CHECK(strcmp(hms, "08:53:20") == 0);
+}
+
 int main(void)
 {
     test_event_queue();
@@ -398,6 +478,7 @@ int main(void)
     test_time();
     test_link_framing();
     test_link_session();
+    test_log();
     printf("%d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }
