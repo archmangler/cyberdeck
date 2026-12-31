@@ -22,6 +22,7 @@ ports/host/               runs DeckOS in a macOS or Linux terminal (link over TC
 ports/h573i_dk/           STM32H573I-DK firmware (clock, BSP, UART console, LCD, link)
 ports/k10/                UNIHIKER K10 firmware (ESP-IDF; USB + telnet console, LCD, camera, mic, voice, Wi-Fi, link)
 tests/test_core.c         host unit tests for the core
+listen/                   microphone detectors: sound tripwire, ultrasonic beacons
 net/                      outside network on lwIP: DHCP, DNS, internet time, ping
 tools/fetch_vendor.sh     fetches lwIP and the parts of ST's STM32CubeH5 the firmware needs
 ```
@@ -52,6 +53,7 @@ the display (LVGL) and Ethernet services.
 
 ```
 make test      # unit tests
+make test-listen  # microphone detectors with made-up sounds
 make test-net  # network code against a fake network (run tools/fetch_vendor.sh first)
 make run       # DeckOS in your terminal; type 'help', 'btn', 'btn long', 'run ledlab'
 ```
@@ -137,6 +139,34 @@ counted by `net` and logged as `NET blocked ...` (one line a minute at most).
 There is no IPv6, TCP or forwarding in the build. Internet time (SNTP) is not
 authenticated: an answer must match our request, and a jump of more than 10 s
 is logged as a warning. The time zone comes from the linked K10.
+
+### The H573I-DK's microphone
+
+Two detectors, each switched on by itself and off after every reset:
+
+```
+listen                       what is on, levels, counts
+listen tripwire on | off     a sudden loud sound
+listen beacon on | off       near-ultrasonic tracking beacons, no time limit
+listen sens <1-9>            tripwire sensitivity (5 after a reset)
+listen meter [seconds]       strongest tone from 17.5 to 21 kHz, once a second
+```
+
+While the microphone runs, the blue LED (LD4) stays lit whatever else drives
+the LEDs, and the screen's top line reads `MIC LIVE` in amber. Otherwise the
+microphone has no clock and is asleep. Sound is reduced to levels and a tone
+frequency as it arrives; it is never stored, printed or sent. This is enforced
+by the firmware, not by hardware.
+
+- **Tripwire:** logs a jump well above the room's usual level. The linked K10
+  says "Warning." and takes a photo. The K10 announces its own beeps and speech
+  over the link so they do not count, for two minutes at most.
+- **Beacon detector:** logs a clear tone from 17.5 to 21 kHz that jumps between
+  pitches or switches on and off. Steady or drifting whines and jingling keys
+  do not count. It cannot see beacons hidden in wideband noise or made of very
+  short pulses, and hearing nothing does not prove there is none.
+
+Over an open link (no key) the peer can turn detectors off but not on.
 
 ## UNIHIKER K10
 
@@ -384,8 +414,8 @@ the linked H573I-DK, whichever mode is chosen: "lights on", "lights off",
 "go home", "system info", and "report" (or "status"), which the K10 speaks:
 the node's uptime, round trip, and a warning if the link has no key or the node
 has refused messages (the details are on the console). The K10 is the deck's
-only listener: the H573I-DK's microphones stay off, so two boards on one desk
-never both answer "Computer". `voice try security node report` runs any phrase
+only listener for words: the H573I-DK's microphone understands none, so two
+boards on one desk never both answer "Computer". `voice try security node report` runs any phrase
 without speaking.
 
 Try it with the simulator: "Computer, connect", start

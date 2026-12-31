@@ -74,6 +74,7 @@ void k10_audio_tone(k10_tone_t tone); /* short beeps on the speaker, never block
 /* Speech: clips from voice/clips.h (K10_SAY_...), queued after any tones. */
 void k10_say(unsigned clip);
 void k10_say_pause(unsigned ms);
+void k10_say_warning(void); /* a low beep and "Warning." */
 void k10_say_stop(void);
 bool k10_audio_speaking(void); /* the microphone path ignores this time */
 void k10_say_volume(int v);   /* 0-10 */

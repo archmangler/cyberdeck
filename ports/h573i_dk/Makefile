@@ -22,7 +22,7 @@ BSP_DIR  := $(CUBE_H5)/Drivers/BSP/STM32H573I-DK
 
 HAL_SRCS := $(addprefix $(HAL_DIR)/Src/stm32h5xx_hal, .c _cortex.c _rcc.c _rcc_ex.c _gpio.c \
               _pwr.c _pwr_ex.c _flash.c _flash_ex.c _uart.c _uart_ex.c _icache.c \
-              _dma.c _dma_ex.c _exti.c _eth.c _eth_ex.c _sram.c _rng.c _rng_ex.c) \
+              _dma.c _dma_ex.c _exti.c _eth.c _eth_ex.c _sai.c _sai_ex.c _sram.c _rng.c _rng_ex.c) \
             $(HAL_DIR)/Src/stm32h5xx_ll_fmc.c
 ST7789   := $(CUBE_H5)/Drivers/BSP/Components/st7789h2
 BSP_SRCS := $(BSP_DIR)/stm32h573i_discovery.c $(BSP_DIR)/stm32h573i_discovery_lcd.c \
@@ -38,7 +38,7 @@ NET_SRCS := $(ROOT)/net/deck_net.c $(addprefix $(LWIP)/core/, init.c def.c dns.c
               netif.c pbuf.c raw.c timeouts.c udp.c ipv4/dhcp.c ipv4/etharp.c ipv4/icmp.c ipv4/ip4.c ipv4/ip4_addr.c) \
             $(LWIP)/netif/ethernet.c
 
-PORT_SRCS := Src/main.c Src/port_h573.c Src/h573_screen.c Src/h573_link.c Src/h573_security.c Src/h573_eth.c Src/stm32h5xx_it.c Src/system_stm32h5xx.c
+PORT_SRCS := Src/main.c Src/port_h573.c Src/h573_screen.c Src/h573_link.c Src/h573_security.c Src/h573_eth.c Src/h573_mic.c $(ROOT)/listen/deck_listen.c Src/stm32h5xx_it.c Src/system_stm32h5xx.c
 ASM_SRCS  := Startup/startup_stm32h573iikxq.s
 
 SRCS := $(PORT_SRCS) $(DECK_SRCS) $(NET_SRCS) $(HAL_SRCS) $(BSP_SRCS)
@@ -49,7 +49,7 @@ vpath %.s $(sort $(dir $(ASM_SRCS)))
 MCU     := -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard
 DEFS    := -DUSE_HAL_DRIVER -DSTM32H573xx -DETH_RX_DESC_CNT=8U
 INCS    := -IInc -I$(ROOT)/core/include -I$(HAL_DIR)/Inc -I$(BSP_DIR) \
-           -I$(ROOT)/ports/k10/main -I$(ROOT)/net -isystem $(LWIP)/include \
+           -I$(ROOT)/ports/k10/main -I$(ROOT)/net -I$(ROOT)/listen -isystem $(LWIP)/include \
            -I$(CUBE_H5)/Drivers/CMSIS/Device/ST/STM32H5xx/Include -I$(CUBE_H5)/Drivers/CMSIS/Include
 CFLAGS  := $(MCU) $(DEFS) $(INCS) -std=gnu11 -Os -g3 -Wall -ffunction-sections -fdata-sections
 LDFLAGS := $(MCU) -TSTM32H573IIKXQ_FLASH.ld --specs=nano.specs --specs=nosys.specs \
@@ -68,7 +68,7 @@ $(BUILD)/obj/%.o: %.s | $(BUILD)/obj
 	$(CC) $(MCU) -x assembler-with-cpp -c $< -o $@
 
 $(BUILD)/$(TARGET).elf: $(OBJS)
-	$(CC) $(OBJS) $(LDFLAGS) -o $@
+	$(CC) $(OBJS) $(LDFLAGS) -lm -o $@
 
 $(BUILD)/$(TARGET).hex: $(BUILD)/$(TARGET).elf
 	$(OBJCOPY) -O ihex $< $@

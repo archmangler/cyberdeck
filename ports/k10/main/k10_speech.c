@@ -160,6 +160,13 @@ static void say_uptime(uint32_t up)
     end_sentence();
 }
 
+void k10_say_warning(void)
+{
+    k10_audio_start();
+    k10_audio_tone(K10_TONE_FAIL);
+    k10_say(K10_SAY_WARNING);
+}
+
 static void print_text(void)
 {
     deck_puts("\r\n");

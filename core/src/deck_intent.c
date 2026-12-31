@@ -14,6 +14,9 @@ static void reply(char *msg, size_t len, const char *text)
     }
 }
 
+static bool (*extra)(const char *intent, char *msg, size_t msg_len);
+void deck_intent_set_extra(bool (*fn)(const char *, char *, size_t)) { extra = fn; }
+
 static bool run_intent(const char *intent, char *msg, size_t msg_len)
 {
     if (strcmp(intent, "home") == 0) {
@@ -43,6 +46,9 @@ static bool run_intent(const char *intent, char *msg, size_t msg_len)
             deck_port_led_set(i, on);
         }
         reply(msg, msg_len, on ? "lights on" : "lights off");
+        return true;
+    }
+    if (extra != NULL && extra(intent, msg, msg_len)) {
         return true;
     }
     if (msg != NULL && msg_len > 0) {

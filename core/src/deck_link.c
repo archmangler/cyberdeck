@@ -22,6 +22,7 @@ static bool got_output;     /* ...and some has arrived */
 
 static bool (*port_cmd)(int argc, char **argv);
 static void (*intent_ack)(bool ok, const char *msg);
+static bool (*quiet_intent)(const char *intent);
 static size_t (*telem_extra)(char *buf, size_t len);
 static uint8_t intent_id;
 
@@ -492,6 +493,9 @@ static void handle_frame(uint8_t *f, size_t len, uint32_t now)
             size_t take = n - 1 < sizeof intent - 1 ? n - 1 : sizeof intent - 1;
             memcpy(intent, p + 1, take);
             intent[take] = '\0';
+            if (quiet_intent != NULL && quiet_intent(intent)) {
+                break;
+            }
             deck_log(DECK_LOG_INFO, "LINK", "peer asks: %s", intent);
             bool ok = deck_intent_run(intent, msg, sizeof msg);
             deck_printf("\r\nlink: %s asks '%s': %s\r\n", st.peer_board[0] ? st.peer_board : "peer", intent, msg);
@@ -701,6 +705,8 @@ bool deck_link_send_intent(const char *intent)
 }
 
 void deck_link_set_intent_ack_handler(void (*handler)(bool ok, const char *msg)) { intent_ack = handler; }
+
+void deck_link_set_quiet_intent(bool (*fn)(const char *intent)) { quiet_intent = fn; }
 
 void deck_link_set_port_cmd(bool (*handler)(int argc, char **argv)) { port_cmd = handler; }
 void deck_link_set_telem_extra(size_t (*fn)(char *buf, size_t len)) { telem_extra = fn; }

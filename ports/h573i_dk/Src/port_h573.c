@@ -4,15 +4,18 @@
  *   screen   240x240 LCD: operations log or console mirror (h573_screen.c)
  *   link     USART3 on the Arduino header, D0/D1 (h573_link.c)
  *   network  Ethernet jack, CN8 (h573_eth.c, net/deck_net.c)
+ *   mic      off until `listen` turns it on; LD4 blue is lit while it runs
  *   button   B2 "USER" (PC13), active high; short and long press events
  *   timing   SysTick 1 ms (HAL), DWT cycle counter for microseconds */
 #include "main.h"
 
 #include "deck.h"
 #include "deck_port.h"
+#include "deck_listen.h"
 #include "deck_net.h"
 #include "h573_eth.h"
 #include "h573_link.h"
+#include "h573_mic.h"
 #include "h573_screen.h"
 
 #define RX_BUF_LEN 128u            /* power of two */
@@ -24,6 +27,7 @@ static volatile uint32_t rx_head, rx_tail;
 static uint8_t rx_byte;
 
 static const Led_TypeDef led_map[] = {LED1, LED2, LED3, LED4};
+#define MIC_LED 3u /* LD4, blue: always on while the microphone runs */
 #define LED_N (sizeof led_map / sizeof led_map[0])
 
 /* ------------------------------------------------------------- init */
@@ -76,6 +80,7 @@ void deck_port_init(void)
     h573_screen_init();
     h573_link_init();
     h573_eth_init();
+    h573_mic_init();
 }
 
 /* --------------------------------------------------------- console */
@@ -132,12 +137,20 @@ unsigned deck_port_led_count(void) { return LED_N; }
 
 void deck_port_led_set(unsigned i, bool on)
 {
-    if (i < LED_N) {
+    static bool blue; /* what LD4 was last told, for when the microphone is off */
+    if (i == MIC_LED) {
+        blue = on;
+    } else if (i < LED_N) {
         if (on) {
             BSP_LED_On(led_map[i]);
         } else {
             BSP_LED_Off(led_map[i]);
         }
+    }
+    if (blue || h573_mic_live()) {
+        BSP_LED_On(led_map[MIC_LED]);
+    } else {
+        BSP_LED_Off(led_map[MIC_LED]);
     }
 }
 
@@ -152,6 +165,7 @@ void deck_port_poll(void)
 {
     h573_link_poll();
     deck_net_tick();
+    deck_listen_tick();
     h573_screen_poll();
 
     static bool stable, last_raw;

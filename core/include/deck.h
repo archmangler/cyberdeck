@@ -72,6 +72,8 @@ void deck_app_home(void);              /* back to the first app (the launcher) *
  * gets a short human-readable result. The deck link runs a peer's intents
  * with this. */
 bool deck_intent_run(const char *intent, char *msg, size_t msg_len);
+/* A board can add its own: return false if the intent is not one of them. */
+void deck_intent_set_extra(bool (*fn)(const char *intent, char *msg, size_t msg_len));
 void deck_intent_init(void); /* registers the "do" shell command */
 
 /* ------------------------------------------------------------------ time */

@@ -14,6 +14,7 @@
 #define deck_link_run peer_link_run
 #define deck_link_send_intent peer_link_send_intent
 #define deck_link_set_intent_ack_handler peer_link_set_intent_ack_handler
+#define deck_link_set_quiet_intent peer_link_set_quiet_intent
 #define deck_link_set_forward peer_link_set_forward
 #define deck_link_in_remote_cmd peer_link_in_remote_cmd
 #define deck_link_forward peer_link_forward

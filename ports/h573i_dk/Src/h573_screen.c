@@ -14,6 +14,7 @@
 #include "deck_panel.h"
 #include "deck_port.h"
 #include "font8x8_basic.h"
+#include "h573_mic.h"
 #include "h573_screen.h"
 #include "stm32h573i_discovery_lcd.h"
 
@@ -123,8 +124,8 @@ static void show_bar(void)
 
     deck_log_time(now, t);
     snprintf(right, sizeof right, "%s%s", clock ? "" : "up ", t);
-    snprintf(line, sizeof line, "%-*s%s", COLS - (int)strlen(right), "DeckOS " DECK_VERSION, right);
-    put_text(0, line, ST_BAR, 0);
+    snprintf(line, sizeof line, "%-*s%s", COLS - (int)strlen(right), h573_mic_live() ? "MIC LIVE" : "DeckOS " DECK_VERSION, right);
+    put_text(0, line, h573_mic_live() ? ST_BAR_WARN : ST_BAR, 0);
 
     unsigned long drops = deck_stats.events_dropped;
     if (with_panel()) {
@@ -210,10 +211,19 @@ void h573_screen_write(const char *s, size_t len)
 
 static void update(void)
 {
+    static bool had_mic;
     uint32_t now = deck_port_millis();
+    bool mic = h573_mic_live();
+    if (mic != had_mic) {
+        had_mic = mic;
+        refresh_all = true;
+    }
     if (view == VIEW_CONSOLE) {
         if (refresh_all || console_changed) {
-            for (int r = 0; r < ROWS; r++) {
+            if (mic) { /* covers the oldest console line */
+                put_text(0, "MIC LIVE", ST_BAR_WARN, 0);
+            }
+            for (int r = mic ? 1 : 0; r < ROWS; r++) {
                 put_row(r, console.ch[r], console.style[r]);
             }
         }

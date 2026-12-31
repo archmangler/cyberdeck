@@ -312,6 +312,18 @@ static void test_link_framing(void)
     CHECK(deck_link_cobs_encode(in, 300, enc, 100) == 0); /* too small */
 }
 
+static int hushes;
+static bool hush(const char *intent)
+{
+    hushes += strcmp(intent, "hush") == 0;
+    return strcmp(intent, "hush") == 0;
+}
+static bool alarm_intent(const char *intent, char *msg, size_t len)
+{
+    snprintf(msg, len, "alarm");
+    return strcmp(intent, "alert sound") == 0;
+}
+
 static void test_link_session(void)
 {
     deck_event_t ev;
@@ -377,6 +389,23 @@ static void test_link_session(void)
     CHECK(deck_app_current() == &app_b);
     wire_deliver(); /* ack */
     CHECK(intent_ok == 1 && strstr(intent_msg, "other") != NULL);
+    uint32_t logged = deck_log_total(), frames_out = deck_link_status()->tx_frames;
+    deck_link_set_quiet_intent(hush);
+    CHECK(deck_link_send_intent("hush"));
+    wire_deliver();
+    CHECK(hushes == 1);
+    CHECK(deck_log_total() == logged && deck_link_status()->tx_frames == frames_out + 1); /* no answer */
+    CHECK(deck_link_send_intent("lights off"));
+    wire_deliver();
+    wire_deliver();
+    CHECK(hushes == 1 && deck_log_total() > logged);
+    deck_link_set_quiet_intent(NULL);
+    deck_intent_set_extra(alarm_intent);
+    char im[40];
+    CHECK(deck_intent_run("alert sound", im, sizeof im) && strcmp(im, "alarm") == 0);
+    CHECK(!deck_intent_run("alert nothing", im, sizeof im) && strstr(im, "unknown intent") != NULL);
+    deck_intent_set_extra(NULL);
+    CHECK(!deck_intent_run("alert sound", im, sizeof im));
     CHECK(deck_link_send_intent("open nothing"));
     wire_deliver();
     wire_deliver();

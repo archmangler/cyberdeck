@@ -14,8 +14,8 @@
  * App:   A: listen now (skip the wake word)   B: voice on/off   hold A: home
  * Shell: voice [on|off|commands|listen|target local|remote|try <phrase>]
  *
- * The K10 is the deck's only listener: other boards keep their microphones
- * off, so one "Computer" never wakes two of them. "Security node ..."
+ * The K10 is the deck's only listener for words: other boards understand
+ * none, so one "Computer" never wakes two of them. "Security node ..."
  * commands go to the linked H573I-DK whatever the mode. */
 #include <string.h>
 
@@ -33,6 +33,7 @@
 
 #include "deck.h"
 #include "deck_link.h"
+#include "deck_panel.h"
 #include "deck_port.h"
 #include "k10_board.h"
 
@@ -473,8 +474,41 @@ static void run_local(const voice_cmd_t *c)
     k10_audio_tone(K10_TONE_OK);
 }
 
+/* The H573I-DK's detectors have no speaker or camera of their own. */
+static bool node_alert(const char *intent, char *msg, size_t len)
+{
+    bool sound = strcmp(intent, "alert sound") == 0;
+    if (!sound && strcmp(intent, "alert beacon") != 0) {
+        return false;
+    }
+    k10_say_warning();
+    if (sound && k10_cam_ready()) {
+        k10_sentry_snap();
+    }
+    snprintf(msg, len, "%s", sound ? "alarm: loud sound" : "alarm: ultrasonic beacon");
+    return true;
+}
+
+/* While we make a noise, tell the H573I-DK's sound tripwire that it is us. */
+static void announce_noise(void)
+{
+    static uint32_t said_ms;
+    static bool was;
+    bool is = k10_audio_speaking();
+    uint32_t now = deck_port_millis();
+    if (is && (!was || now - said_ms >= 400u) && k10_node_linked()) {
+        char v[4];
+        if (deck_telem_get(deck_link_status()->peer_telem, "mic", v, sizeof v)) { /* knows the word */
+            deck_link_send_intent("hush");
+        }
+        said_ms = now;
+    }
+    was = is;
+}
+
 void k10_voice_poll(void)
 {
+    announce_noise();
     if (ack_pending && (int32_t)(deck_port_millis() - ack_deadline_ms) >= 0) {
         ack_pending = false;
         k10_audio_tone(K10_TONE_FAIL);
@@ -597,6 +631,7 @@ static int init(void)
     enabled = load_flag("voice", true);
     remote_mode = load_flag("voice_tgt", false);
     deck_link_set_intent_ack_handler(on_ack);
+    deck_intent_set_extra(node_alert);
     if (enabled && !voice_start()) {
         enabled = false;
         deck_printf("voice: %s\r\n", status);

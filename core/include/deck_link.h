@@ -136,6 +136,9 @@ bool deck_link_run(const char *cmdline); /* run a shell command on the peer */
  * (ok, the peer's result text). Returns false if the link is down. */
 bool deck_link_send_intent(const char *intent);
 void deck_link_set_intent_ack_handler(void (*handler)(bool ok, const char *msg));
+/* Intents for which fn returns true are done with: not logged, printed or
+ * answered. For notices sent several times a second. */
+void deck_link_set_quiet_intent(bool (*fn)(const char *intent));
 void deck_link_set_forward(uint32_t mask);
 bool deck_link_in_remote_cmd(void); /* true while running a peer's command (e.g. refuse passwd) */
 uint32_t deck_link_forward(void);

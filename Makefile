@@ -3,6 +3,7 @@
 #   make run      build and start the simulator in this terminal
 #   make test     build and run the host unit tests
 #   make test-net  the same for the network code (needs tools/fetch_vendor.sh)
+#   make test-listen  the microphone detectors with made-up sounds
 #   make h573     cross-compile the STM32H573I-DK firmware (see ports/h573i_dk)
 #   make flash-h573  program the H573I-DK with STM32CubeProgrammer
 #   make clean
@@ -16,7 +17,7 @@ APP_SRCS  := apps/apps.c apps/launcher.c apps/sysinfo.c apps/ledlab.c
 HOST_CC     ?= cc
 HOST_CFLAGS := -std=c99 -Wall -Wextra -Werror -O1 -g -Icore/include
 
-.PHONY: all host run test test-net h573 flash-h573 clean
+.PHONY: all host run test test-net test-listen h573 flash-h573 clean
 all: test host
 
 host: build/host/deckos_host
@@ -32,6 +33,15 @@ test: build/host/test_core
 build/host/test_core: $(CORE_SRCS) tests/test_core.c tests/peer_link.c core/include/*.h
 	@mkdir -p $(dir $@)
 	$(HOST_CC) $(HOST_CFLAGS) -o $@ $(CORE_SRCS) tests/test_core.c tests/peer_link.c
+
+# Five independent parts, side by side.
+test-listen: build/host/test_listen
+	@for p in 1 2 3 4 5; do ./build/host/test_listen $$p & pids="$$pids $$!"; done; \
+	r=0; for p in $$pids; do wait $$p || r=1; done; exit $$r
+build/host/test_listen: $(CORE_SRCS) listen/*.c listen/*.h tests/test_listen.c core/include/*.h
+	@mkdir -p $(dir $@)
+	$(HOST_CC) -std=gnu99 -Wall -Wextra -Werror -O2 -g $(LISTEN_CFLAGS) -Icore/include -Ilisten -o $@ \
+		$(CORE_SRCS) listen/deck_listen.c tests/test_listen.c -lm
 
 LWIP      := third_party/lwip/src
 LWIP_SRCS := $(addprefix $(LWIP)/core/, init.c def.c dns.c inet_chksum.c ip.c mem.c memp.c netif.c pbuf.c raw.c \

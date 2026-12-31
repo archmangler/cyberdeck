@@ -16,6 +16,7 @@
 #include "deck_link.h"
 #include "deck_ring.h"
 #include "h573_link.h"
+#include "h573_mic.h"
 
 #define BAUD 115200u
 
@@ -181,8 +182,8 @@ static bool link_cmd(int argc, char **argv)
 /* Shown by the other board, and read out by the K10's "security node report". */
 static size_t telem(char *buf, size_t len)
 {
-    int n = snprintf(buf, len, "refused=%lu drop=%lu", (unsigned long)deck_link_status()->rejected,
-                     (unsigned long)deck_stats.events_dropped);
+    int n = snprintf(buf, len, "refused=%lu drop=%lu mic=%d", (unsigned long)deck_link_status()->rejected,
+                     (unsigned long)deck_stats.events_dropped, h573_mic_live());
     return n > 0 ? (size_t)n : 0;
 }
 
