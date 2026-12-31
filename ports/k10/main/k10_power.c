@@ -3,7 +3,7 @@
  * the I2C expander and cannot wake the chip, so it looks at them twice a
  * second. That is light sleep: a deep sleep would have to boot each time.
  *
- * USB goes away while asleep. Reset also wakes the board. */
+ * USB does not answer while asleep. Reset also wakes the board. */
 #include "driver/gpio.h"
 #include "esp_attr.h"
 #include "esp_sleep.h"
