@@ -5,6 +5,7 @@
 #include "deck.h"
 #include "deck_link.h"
 #include "deck_port.h"
+#include "deck_panel.h"
 #include "deck_ring.h"
 
 static int failures, checks;
@@ -484,6 +485,60 @@ static void test_ring(void)
     }
 }
 
+static void test_panel(void)
+{
+    char v[8];
+    const char *t = "up=388 loops=998 app=x temp=35.8 rh=26 lux=326 pose=facedown moving=0";
+    CHECK(deck_telem_get(t, "temp", v, sizeof v) && strcmp(v, "35.8") == 0);
+    CHECK(deck_telem_get(t, "moving", v, sizeof v) && strcmp(v, "0") == 0);
+    CHECK(deck_telem_get(t, "pose", v, sizeof v) && strcmp(v, "facedow") == 0); /* cut, terminated */
+    CHECK(!deck_telem_get(t, "tem", v, sizeof v) && !deck_telem_get(t, "p", v, sizeof v));
+    CHECK(!deck_telem_get("", "up", v, sizeof v) && !deck_telem_get("up", "up", v, sizeof v));
+
+    deck_panel_line_t p[DECK_PANEL_ROWS];
+    deck_link_status_t s;
+    memset(&s, 0, sizeof s);
+    deck_panel_build(&s, 1000, p);
+    CHECK(strstr(p[0].text, "No board linked") != NULL && p[0].warn && !p[1].warn);
+
+    s.up = true;
+    strcpy(s.peer_board, "UNIHIKER K10");
+    strcpy(s.peer_telem, t);
+    s.rtt_ms = 3;
+    s.up_since_ms = 1000;
+    s.last_rx_ms = s.telem_ms = 272000;
+    deck_panel_build(&s, 274000, p);
+    CHECK(strcmp(p[0].text, "UNIHIKER K10       linked 4:33") == 0 && !p[0].warn);
+    CHECK(strcmp(p[1].text, "Temp  35.8 C     Humidity  26%") == 0);
+    CHECK(strcmp(p[2].text, "Light 326 lux         facedown") == 0);
+    CHECK(strcmp(p[3].text, "Link  3 ms            errors 0") == 0 && !p[3].warn);
+    CHECK(strcmp(p[4].text, "Data  2 s old      uptime 6:30") == 0);
+
+    s.rx_errors = 1;
+    s.last_error_ms = 270000;
+    deck_panel_build(&s, 274000, p);
+    CHECK(p[3].warn);
+    s.telem_ms = s.last_rx_ms = 400000;
+    deck_panel_build(&s, 401000, p);
+    CHECK(!p[3].warn); /* an old error stops being news */
+
+    deck_panel_build(&s, 400000 + DECK_PANEL_STALE_MS, p);
+    CHECK(p[1].warn && strstr(p[1].text, "35.8") == NULL && strstr(p[1].text, "--") != NULL);
+    s.up = false;
+    deck_panel_build(&s, 410000, p);
+    CHECK(strstr(p[0].text, "LOST 0:10") != NULL && p[0].warn && strstr(p[2].text, "326") == NULL);
+
+    memset(s.peer_board, 'B', sizeof s.peer_board - 1); /* nothing overflows the width */
+    strcpy(s.peer_telem, "up=4294967295 temp=123456789012 rh=123456789012 lux=99999999999 pose=abcdefghijklmnop");
+    s.up = true;
+    s.rtt_ms = s.rx_errors = 0xFFFFFFFFu;
+    s.telem_ms = 410000;
+    deck_panel_build(&s, 411000, p);
+    for (int i = 0; i < DECK_PANEL_ROWS; i++) {
+        CHECK(strlen(p[i].text) == DECK_PANEL_COLS);
+    }
+}
+
 int main(void)
 {
     test_event_queue();
@@ -498,6 +553,7 @@ int main(void)
     test_link_session();
     test_log();
     test_ring();
+    test_panel();
     printf("%d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

@@ -11,7 +11,7 @@ static void *tx_ctx;
 static deck_link_status_t st;
 static uint8_t tx_seq;
 static uint32_t fwd_mask = DECK_LINK_FWD_KEYWORD;
-static uint32_t last_rx_ms, last_hello_ms, last_ping_ms, last_telem_ms;
+static uint32_t last_hello_ms, last_ping_ms, last_telem_ms;
 static uint32_t ping_sent_ms, last_time_ms;
 static bool time_due;
 static bool hello_pending; /* we owe the peer a hello reply */
@@ -236,13 +236,14 @@ static void handle_frame(const uint8_t *f, size_t len, uint32_t now)
     if (len < 5 || f[0] != DECK_LINK_VERSION ||
         deck_link_crc16(f, len - 2) != (uint16_t)(f[len - 2] | (f[len - 1] << 8))) {
         st.rx_errors++;
+        st.last_error_ms = now;
         return;
     }
     const uint8_t type = f[1];
     const uint8_t *p = f + 3;
     const size_t n = len - 5;
     st.rx_frames++;
-    last_rx_ms = now;
+    st.last_rx_ms = now;
 
     if (type == DECK_LINK_HELLO && n >= 3) {
         size_t bl = text_len((const char *)p + 1, n - 1);
@@ -261,6 +262,7 @@ static void handle_frame(const uint8_t *f, size_t len, uint32_t now)
         }
         if (!st.up) {
             st.up = true;
+            st.up_since_ms = now;
             time_due = true; /* share our clock with the new peer */
             deck_printf("\r\nlink: up, peer %s (DeckOS %s) over %s\r\n", st.peer_board, st.peer_version,
                         st.transport);
@@ -365,6 +367,7 @@ static void handle_frame(const uint8_t *f, size_t len, uint32_t now)
         size_t take = n < sizeof st.peer_telem - 1 ? n : sizeof st.peer_telem - 1;
         memcpy(st.peer_telem, p, take);
         st.peer_telem[take] = '\0';
+        st.telem_ms = now;
         break;
     }
     default:
@@ -416,6 +419,7 @@ void deck_link_rx(const uint8_t *data, size_t len)
             size_t n = rx_overflow ? 0 : deck_link_cobs_decode(rx_buf, rx_len, frame, sizeof frame);
             if (n == 0) {
                 st.rx_errors++;
+                st.last_error_ms = now;
             } else {
                 handle_frame(frame, n, now);
             }
@@ -441,7 +445,7 @@ void deck_link_tick(uint32_t now)
         }
         return;
     }
-    if (now - last_rx_ms >= DECK_LINK_TIMEOUT_MS) {
+    if (now - st.last_rx_ms >= DECK_LINK_TIMEOUT_MS) {
         st.up = false;
         waiting_output = false;
         deck_printf("\r\nlink: lost %s\r\n", st.peer_board);

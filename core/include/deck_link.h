@@ -84,6 +84,7 @@ typedef struct {
     char peer_version[12];
     char peer_telem[DECK_LINK_MAX_PAYLOAD + 1];
     uint32_t rx_frames, tx_frames, rx_errors, rtt_ms;
+    uint32_t up_since_ms, last_rx_ms, telem_ms, last_error_ms; /* when, by deck_port_millis() */
 } deck_link_status_t;
 
 /* Transport. Attaching replaces any previous transport. */

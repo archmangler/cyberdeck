@@ -1,8 +1,9 @@
 /* The H573I-DK's 240x240 LCD (ST7789 on the FMC bus, via the ST BSP) as a
  * 30 x 15 text screen: 8x8 font drawn 8x16, like the K10.
  *
- * Two views: the operations log under a two-row status bar (the default), and
- * a mirror of the console. Text goes into a character grid; each main-loop
+ * Three views: the linked board's sensors and link health above the operations
+ * log, the log alone under a two-row status bar, and a mirror of the console.
+ * Until told otherwise it shows the first once a board has linked. Text goes into a character grid; each main-loop
  * pass draws at most one changed row, so drawing never holds up the console. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,6 +11,7 @@
 
 #include "deck.h"
 #include "deck_link.h"
+#include "deck_panel.h"
 #include "deck_port.h"
 #include "font8x8_basic.h"
 #include "h573_screen.h"
@@ -20,6 +22,7 @@
 #define COLS (W / 8)
 #define ROWS (H / 16)
 #define BAR 2 /* status rows above the log */
+#define PANEL (DECK_PANEL_ROWS + 2) /* bar, panel and log heading above the log */
 
 /* RGB565 */
 #define BLACK 0x0000u
@@ -28,10 +31,11 @@
 #define AMBER 0xFD20u
 #define RED 0xF9A6u
 
-typedef enum { ST_NORMAL, ST_DIM, ST_WARN, ST_ERROR, ST_BAR, ST_BAR_WARN } style_t;
+typedef enum { ST_NORMAL, ST_DIM, ST_WARN, ST_ERROR, ST_BAR, ST_BAR_WARN, ST_HEAD } style_t;
 static const uint16_t colours[][2] = { /* foreground, background */
     [ST_NORMAL] = {GREEN, BLACK}, [ST_DIM] = {DIM, BLACK},      [ST_WARN] = {AMBER, BLACK},
     [ST_ERROR] = {RED, BLACK},    [ST_BAR] = {BLACK, GREEN},    [ST_BAR_WARN] = {BLACK, AMBER},
+    [ST_HEAD] = {BLACK, DIM},
 };
 
 typedef struct {
@@ -43,7 +47,8 @@ static page_t shown;   /* what the panel shows, or will once dirty rows are draw
 static page_t console; /* the console mirror, kept up to date in both views */
 static bool dirty[ROWS];
 static int cur_x, cur_y; /* console cursor */
-static bool ready, view_console, console_changed;
+static bool ready, console_changed;
+static enum { VIEW_AUTO, VIEW_STATUS, VIEW_LOG, VIEW_CONSOLE } view;
 static uint32_t orientation = LCD_ORIENTATION_LANDSCAPE; /* 2: upright on the desk */
 static uint16_t rowbuf[W * 16];
 static uint32_t log_seen, bar_ms;
@@ -105,6 +110,11 @@ static void put_text(int r, const char *text, style_t style, int dim_cols)
 
 /* -------------------------------------------------------- log view */
 
+static bool with_panel(void)
+{
+    return view == VIEW_STATUS || (view == VIEW_AUTO && deck_link_status()->peer_board[0] != '\0');
+}
+
 static void show_bar(void)
 {
     char left[COLS + 1], right[COLS + 1], line[2 * COLS + 2], t[9];
@@ -117,13 +127,25 @@ static void show_bar(void)
     put_text(0, line, ST_BAR, 0);
 
     unsigned long drops = deck_stats.events_dropped;
+    if (with_panel()) {
+        deck_panel_line_t p[DECK_PANEL_ROWS];
+        deck_panel_build(deck_link_status(), now, p);
+        put_text(1, p[0].text, p[0].warn ? ST_BAR_WARN : ST_HEAD, 0);
+        for (int i = 1; i < DECK_PANEL_ROWS; i++) {
+            put_text(1 + i, p[i].text, p[i].warn ? ST_WARN : ST_NORMAL, 6);
+        }
+        snprintf(right, sizeof right, "%lu loops/s drop %lu", (unsigned long)deck_stats.loops_per_sec, drops);
+        snprintf(line, sizeof line, "%-*s%s", COLS - (int)strlen(right), "Log", right);
+        put_text(PANEL - 1, line, drops > 0 ? ST_BAR_WARN : ST_HEAD, 0);
+        return;
+    }
     snprintf(left, sizeof left, "%lu loops/s drop %lu", (unsigned long)deck_stats.loops_per_sec, drops);
     snprintf(right, sizeof right, "link %s", deck_link_status()->up ? "up" : "--");
     snprintf(line, sizeof line, "%-*s%s", COLS - (int)strlen(right), left, right);
     put_text(1, line, drops > 0 ? ST_BAR_WARN : ST_BAR, 0);
 }
 
-static void show_log(void)
+static void show_log(int top)
 {
     static const style_t by_sev[] = {ST_NORMAL, ST_WARN, ST_ERROR};
     char lines[ROWS - BAR][DECK_LOG_COLS + 1];
@@ -133,13 +155,13 @@ static void show_log(void)
     /* newest entries that fit, then drawn oldest first */
     while (from > first) {
         int n = (int)deck_log_wrap(deck_log_get(from - 1u), COLS, lines, ROWS - BAR);
-        if (used + n > ROWS - BAR) {
+        if (used + n > ROWS - top) {
             break;
         }
         used += n;
         from--;
     }
-    int r = BAR;
+    int r = top;
     for (; from < end; from++) {
         const deck_log_entry_t *e = deck_log_get(from);
         int n = (int)deck_log_wrap(e, COLS, lines, (unsigned)(ROWS - r));
@@ -189,7 +211,7 @@ void h573_screen_write(const char *s, size_t len)
 static void update(void)
 {
     uint32_t now = deck_port_millis();
-    if (view_console) {
+    if (view == VIEW_CONSOLE) {
         if (refresh_all || console_changed) {
             for (int r = 0; r < ROWS; r++) {
                 put_row(r, console.ch[r], console.style[r]);
@@ -198,14 +220,19 @@ static void update(void)
         console_changed = false;
     } else {
         /* the clock can change what times the entries show */
-        static bool had_clock;
+        static bool had_clock, had_panel;
         static uint32_t first_seen;
         bool clock = deck_time_get(NULL, NULL);
+        bool panel = with_panel();
+        if (panel != had_panel) {
+            had_panel = panel;
+            refresh_all = true;
+        }
         if (refresh_all || clock != had_clock || log_seen != deck_log_total() || first_seen != deck_log_first()) {
             had_clock = clock;
             log_seen = deck_log_total();
             first_seen = deck_log_first();
-            show_log();
+            show_log(panel ? PANEL : BAR);
         }
         if (refresh_all || now - bar_ms >= 1000u) {
             bar_ms = now;
@@ -271,8 +298,9 @@ static void cmd_screen(int argc, char **argv)
     const char *a = argc > 1 ? argv[1] : "";
     if (!ready) {
         deck_puts("screen: not working (init failed)\r\n");
-    } else if (strcmp(a, "log") == 0 || strcmp(a, "console") == 0) {
-        view_console = a[0] == 'c';
+    } else if (strcmp(a, "auto") == 0 || strcmp(a, "status") == 0 || strcmp(a, "log") == 0 ||
+               strcmp(a, "console") == 0) {
+        view = a[0] == 'a' ? VIEW_AUTO : a[0] == 's' ? VIEW_STATUS : a[0] == 'l' ? VIEW_LOG : VIEW_CONSOLE;
         refresh_all = true;
     } else if (strcmp(a, "rotate") == 0) {
         orientation = (orientation + 1u) % 4u;
@@ -284,13 +312,13 @@ static void cmd_screen(int argc, char **argv)
     } else if (strcmp(a, "dump") == 0) {
         dump();
     } else {
-        deck_printf("screen: showing the %s, orientation %lu\r\nusage: screen log|console|rotate|check|dump\r\n",
-                    view_console ? "console" : "log", (unsigned long)orientation);
+        deck_printf("screen: showing the %s, orientation %lu\r\nusage: screen auto|status|log|console|rotate|check|dump\r\n",
+                    view == VIEW_CONSOLE ? "console" : with_panel() ? "deck status and log" : "log", (unsigned long)orientation);
     }
 }
 
 static const deck_cmd_t cmds[] = {
-    {"screen", "LCD: screen log|console|rotate|check|dump", cmd_screen},
+    {"screen", "LCD: screen auto|status|log|console|rotate..", cmd_screen},
 };
 
 void h573_screen_init(void)

@@ -14,6 +14,7 @@ Plan and background: see the project doc "AI cyberdeck on the STM32N6570-DK: pla
 core/include/deck.h       DeckOS API: events, apps, shell, telemetry, main loop
 core/include/deck_port.h  what a board must provide (console, LEDs, button, time)
 core/include/deck_link.h  deck link: board-to-board protocol (events, remote commands, telemetry)
+core/include/deck_panel.h  status page text: the linked board's sensors and link health
 core/src/                 the portable core (no hardware code)
 apps/                     launcher, sysinfo, ledlab, and the app table (apps.c)
 ports/host/               runs DeckOS in a macOS or Linux terminal (link over TCP or serial)
@@ -93,13 +94,19 @@ button and press RESET.
 
 ### The H573I-DK screen
 
-The 240x240 LCD shows the operations log: a status bar (uptime or time of day,
-loop rate, dropped events, link) above the newest entries, green for normal,
-amber for warnings and red for errors. The `screen` command controls it:
+The 240x240 LCD shows the operations log, green for normal, amber for warnings
+and red for errors. Once a board has linked, the deck status page sits above
+it: the peer's name and how long it has been linked, its temperature, humidity,
+light and pose, the link's round-trip time and damaged frames, and the age of
+the readings. Lines turn amber when the link is lost, the readings are over
+15 s old (they are then hidden), or a frame was damaged in the last minute.
+The `screen` command controls it:
 
 | Command | Does |
 | --- | --- |
-| `screen log` | operations log (default) |
+| `screen auto` | status page once a board has linked, else the log (default) |
+| `screen status` | status page above the log |
+| `screen log` | the log alone |
 | `screen console` | mirror of the serial console, including anything typed |
 | `screen rotate` | turn the picture by a quarter turn, until the next reset |
 | `screen dump` | print the screen's text on the console |

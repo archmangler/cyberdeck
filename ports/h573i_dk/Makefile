@@ -29,7 +29,7 @@ BSP_SRCS := $(BSP_DIR)/stm32h573i_discovery.c $(BSP_DIR)/stm32h573i_discovery_lc
             $(ST7789)/st7789h2.c $(ST7789)/st7789h2_reg.c
 
 DECK_SRCS := $(addprefix $(ROOT)/core/src/, deck_event.c deck_app.c deck_console.c \
-               deck_shell.c deck_telemetry.c deck_main.c deck_link.c deck_intent.c deck_time.c deck_log.c) \
+               deck_shell.c deck_telemetry.c deck_main.c deck_link.c deck_intent.c deck_time.c deck_log.c deck_panel.c) \
              $(addprefix $(ROOT)/apps/, apps.c launcher.c sysinfo.c ledlab.c)
 
 PORT_SRCS := Src/main.c Src/port_h573.c Src/h573_screen.c Src/h573_link.c Src/stm32h5xx_it.c Src/system_stm32h5xx.c
