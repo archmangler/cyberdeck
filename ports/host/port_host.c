@@ -8,7 +8,9 @@
  *   --link HOST[:PORT]       connect to a board over TCP (K10: link tcp on), port 7777
  *   --link-listen [PORT]     wait for a TCP peer, e.g. a second simulator
  *   --link-serial DEV[:BAUD] a serial port, e.g. a USB-serial adapter wired to
- *                            the K10's edge connector (default 115200) */
+ *                            the K10's edge connector (default 115200)
+ *   --link-key FILE          keep the link's key in FILE (created readable by
+ *                            you only); without it "link key" lasts until exit */
 #define _POSIX_C_SOURCE 200809L
 #define _DARWIN_C_SOURCE /* macOS: keep BSD socket and termios names visible */
 #include <errno.h>
@@ -21,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -75,6 +78,50 @@ void deck_port_led_set(unsigned i, bool on) { if (i < LEDS) leds[i] = on; }
 bool deck_port_led_get(unsigned i) { return i < LEDS && leds[i]; }
 
 /* ------------------------------------------------------ deck link */
+
+static const char *key_file;
+
+bool deck_port_random(uint8_t *buf, size_t len)
+{
+    FILE *f = fopen("/dev/urandom", "rb");
+    bool ok = f != NULL && fread(buf, 1, len, f) == len;
+    if (f != NULL) {
+        fclose(f);
+    }
+    if (!ok) {
+        fprintf(stderr, "no /dev/urandom\n");
+        exit(1);
+    }
+    return true;
+}
+
+bool deck_port_key_load(uint8_t key[32])
+{
+    FILE *f = key_file != NULL ? fopen(key_file, "rb") : NULL;
+    bool ok = f != NULL && fread(key, 1, 32, f) == 32;
+    if (f != NULL) {
+        fclose(f);
+    }
+    return ok;
+}
+
+bool deck_port_key_save(const uint8_t *key)
+{
+    if (key_file == NULL) {
+        return false;
+    }
+    if (key == NULL) {
+        return remove(key_file) == 0 || errno == ENOENT;
+    }
+    int fd = open(key_file, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    bool ok = fd >= 0 && fchmod(fd, 0600) == 0 && write(fd, key, 32) == 32;
+    if (fd >= 0) {
+        ok = close(fd) == 0 && ok;
+    }
+    return ok;
+}
+
+bool deck_port_console_local(void) { return true; }
 
 static enum { LINK_NONE, LINK_TCP, LINK_LISTEN, LINK_SERIAL } link_mode;
 static char link_host[128];
@@ -254,8 +301,11 @@ static void parse_args(int argc, char **argv)
             link_name = "serial";
             snprintf(link_host, sizeof link_host, "%s", next);
             i++;
+        } else if (strcmp(argv[i], "--link-key") == 0 && next != NULL) {
+            key_file = next;
+            i++;
         } else {
-            fprintf(stderr, "usage: %s [--link HOST[:PORT] | --link-listen [PORT] | --link-serial DEV[:BAUD]]\n",
+            fprintf(stderr, "usage: %s [--link-key FILE] [--link HOST[:PORT] | --link-listen [PORT] | --link-serial DEV[:BAUD]]\n",
                     argv[0]);
             exit(2);
         }

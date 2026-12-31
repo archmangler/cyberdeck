@@ -8,19 +8,24 @@
  *
  * Both are off until turned on (saved in flash): "link tcp on", "link uart on".
  * A TCP peer takes over while connected; the UART comes back when it leaves.
- * The link has no password, so only turn TCP on in a network you trust. */
+ * Without a link key anyone who can connect can run commands: set one
+ * ("link key") before turning TCP on. The key is kept in NVS, unencrypted. */
 #include <stdlib.h>
 #include <string.h>
 
 #include "driver/gpio.h"
 #include "driver/uart.h"
+#include "esp_random.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 #include "nvs.h"
 
 #include "deck.h"
+#include "deck_crypto.h"
 #include "deck_link.h"
+#include "deck_port.h"
 #include "k10_board.h"
 
 #define LINK_TCP_PORT 7777
@@ -69,6 +74,71 @@ static void save(void)
     nvs_commit(h);
     nvs_close(h);
 }
+
+/* -------------------------------------------------------- security */
+
+bool deck_port_key_load(uint8_t key[32])
+{
+    nvs_handle_t h;
+    size_t len = 32;
+    if (nvs_open("deck", NVS_READONLY, &h) != ESP_OK) {
+        return false;
+    }
+    bool ok = nvs_get_blob(h, "link_key", key, &len) == ESP_OK && len == 32;
+    nvs_close(h);
+    return ok;
+}
+
+bool deck_port_key_save(const uint8_t *key)
+{
+    nvs_handle_t h;
+    if (nvs_open("deck", NVS_READWRITE, &h) != ESP_OK) {
+        return false;
+    }
+    esp_err_t e = key != NULL ? nvs_set_blob(h, "link_key", key, 32) : nvs_erase_key(h, "link_key");
+    bool ok = (e == ESP_OK || (key == NULL && e == ESP_ERR_NVS_NOT_FOUND)) && nvs_commit(h) == ESP_OK;
+    nvs_close(h);
+    return ok;
+}
+
+/* The S3's generator is only truly random while the radio runs. A start-up
+ * counter kept in NVS and a use counter make sure no output ever repeats
+ * without it, which is all the link's nonces need. */
+bool deck_port_random(uint8_t *buf, size_t len)
+{
+    static struct {
+        uint32_t boots, uses;
+        int64_t us;
+        uint8_t hw[32];
+    } in;
+    if (in.uses == 0) {
+        nvs_handle_t h;
+        if (nvs_open("deck", NVS_READWRITE, &h) == ESP_OK) {
+            nvs_get_u32(h, "boots", &in.boots);
+            in.boots++;
+            nvs_set_u32(h, "boots", in.boots);
+            nvs_commit(h);
+            nvs_close(h);
+        }
+    }
+    bool strong = k10_wifi_running();
+    while (len > 0) {
+        uint8_t out[32];
+        size_t n = len < sizeof out ? len : sizeof out;
+        in.uses++;
+        in.us = esp_timer_get_time();
+        esp_fill_random(in.hw, sizeof in.hw);
+        deck_sha256(&in, sizeof in, out);
+        memcpy(buf, out, n);
+        buf += n;
+        len -= n;
+        deck_wipe(out, sizeof out);
+    }
+    return strong;
+}
+
+/* A logged-in telnet client types into, and reads, the same console. */
+bool deck_port_console_local(void) { return !k10_telnet_active(); }
 
 /* -------------------------------------------------------- transports */
 

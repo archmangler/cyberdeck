@@ -5,6 +5,7 @@
 #include "deck.h"
 #include "deck_link.h"
 #include "deck_port.h"
+#include "deck_crypto.h"
 #include "deck_panel.h"
 #include "deck_ring.h"
 
@@ -43,6 +44,35 @@ bool deck_port_led_get(unsigned i) { return i < 4 && leds[i]; }
 void deck_port_poll(void) {}
 void deck_port_idle(void) {}
 void deck_port_reboot(void) {}
+static uint8_t my_key[32], peer_key[32];
+static bool my_key_set, peer_key_set, console_local = true, good_random = true;
+static bool key_load(uint8_t *k, const uint8_t *from, bool set)
+{
+    memcpy(k, from, 32);
+    return set;
+}
+static bool key_save(const uint8_t *k, uint8_t *to, bool *set)
+{
+    *set = k != NULL;
+    if (k != NULL) {
+        memcpy(to, k, 32);
+    }
+    return true;
+}
+bool deck_port_key_load(uint8_t k[32]) { return key_load(k, my_key, my_key_set); }
+bool deck_port_key_save(const uint8_t *k) { return key_save(k, my_key, &my_key_set); }
+bool peer_port_key_load(uint8_t k[32]) { return key_load(k, peer_key, peer_key_set); }
+bool peer_port_key_save(const uint8_t *k) { return key_save(k, peer_key, &peer_key_set); }
+bool deck_port_random(uint8_t *b, size_t n)
+{
+    static uint32_t count;
+    count++;
+    for (size_t i = 0; i < n; i++) {
+        b[i] = (uint8_t)(i < 4 ? count >> (8 * i) : 0xA5);
+    }
+    return good_random;
+}
+bool deck_port_console_local(void) { return console_local; }
 
 static void clear_out(void) { out_len = 0; out[0] = '\0'; }
 
@@ -511,7 +541,7 @@ static void test_panel(void)
     CHECK(strcmp(p[0].text, "UNIHIKER K10       linked 4:33") == 0 && !p[0].warn);
     CHECK(strcmp(p[1].text, "Temp  35.8 C     Humidity  26%") == 0);
     CHECK(strcmp(p[2].text, "Light 326 lux         facedown") == 0);
-    CHECK(strcmp(p[3].text, "Link  3 ms            errors 0") == 0 && !p[3].warn);
+    CHECK(strcmp(p[3].text, "Link  3 ms open          err 0") == 0 && !p[3].warn);
     CHECK(strcmp(p[4].text, "Data  2 s old      uptime 6:30") == 0);
 
     s.rx_errors = 1;
@@ -539,6 +569,327 @@ static void test_panel(void)
     }
 }
 
+static size_t unhex(const char *s, uint8_t *out)
+{
+    size_t n = 0;
+    for (; s[0] != '\0' && s[1] != '\0'; s += 2) {
+        unsigned v;
+        sscanf(s, "%2x", &v);
+        out[n++] = (uint8_t)v;
+    }
+    return n;
+}
+
+static void test_crypto(void)
+{
+    uint8_t want[64], got[32], key[32], nonce[12], aad[12], tag[16], data[114];
+    deck_sha256("abc", 3, got);
+    unhex("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", want);
+    CHECK(memcmp(got, want, 32) == 0);
+    deck_hmac_sha256((const uint8_t *)"Jefe", 4, "what do ya want for nothing?", 28, got); /* RFC 4231 case 2 */
+    unhex("5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843", want);
+    CHECK(memcmp(got, want, 32) == 0);
+
+    /* RFC 8439 section 2.8.2 */
+    const char *text = "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, "
+                       "sunscreen would be it.";
+    for (int i = 0; i < 32; i++) {
+        key[i] = (uint8_t)(0x80 + i);
+    }
+    unhex("070000004041424344454647", nonce);
+    unhex("50515253c0c1c2c3c4c5c6c7", aad);
+    CHECK(strlen(text) == sizeof data);
+    memcpy(data, text, sizeof data);
+    deck_aead_seal(key, nonce, aad, 12, data, sizeof data, tag);
+    unhex("d31a8d34648e60db7b86afbc53ef7ec2", want);
+    CHECK(memcmp(data, want, 16) == 0);
+    unhex("1ae10b594f09e26a7e902ecbd0600691", want);
+    CHECK(memcmp(tag, want, 16) == 0);
+    aad[0] ^= 1;
+    CHECK(!deck_aead_open(key, nonce, aad, 12, data, sizeof data, tag));
+    aad[0] ^= 1;
+    CHECK(deck_aead_open(key, nonce, aad, 12, data, sizeof data, tag) && memcmp(data, text, sizeof data) == 0);
+}
+
+/* ---- two boards: deck_link.c as it is, and a second copy (peer_link.c) ---- */
+
+void peer_link_init(void);
+void peer_link_attach(deck_link_write_fn write, void *ctx, const char *name);
+void peer_link_rx(const uint8_t *data, size_t len);
+void peer_link_tick(uint32_t now);
+bool peer_link_send_intent(const char *intent);
+const deck_link_status_t *peer_link_status(void);
+
+typedef struct {
+    uint8_t d[4096];
+    size_t n;
+} pipe_t;
+static pipe_t to_me, to_peer;
+static void pipe_write(const uint8_t *d, size_t n, void *ctx)
+{
+    pipe_t *p = ctx;
+    CHECK(p->n + n <= sizeof p->d);
+    memcpy(p->d + p->n, d, n);
+    p->n += n;
+}
+static void deliver(void)
+{
+    pipe_t a = to_me, b = to_peer;
+    to_me.n = to_peer.n = 0;
+    deck_link_rx(a.d, a.n);
+    peer_link_rx(b.d, b.n);
+}
+static void both(uint32_t ms)
+{
+    for (uint32_t t = 0; t < ms; t += 100) {
+        fake_ms += 100;
+        deck_link_tick(fake_ms);
+        peer_link_tick(fake_ms);
+        deliver();
+    }
+    deliver();
+}
+static void plug_in(void)
+{
+    to_me.n = to_peer.n = 0;
+    deck_link_attach(pipe_write, &to_peer, "a");
+    peer_link_attach(pipe_write, &to_me, "b");
+}
+static void shell(const char *cmd)
+{
+    char line[DECK_SHELL_LINE_LEN];
+    snprintf(line, sizeof line, "%s", cmd);
+    clear_out();
+    deck_shell_exec(line);
+}
+#define UP() (deck_link_status()->up && peer_link_status()->up)
+
+static void test_secure_link(void)
+{
+    const deck_link_status_t *me = deck_link_status(), *peer = peer_link_status();
+    deck_event_t ev;
+    deck_link_set_intent_ack_handler(NULL);
+    deck_link_init();
+
+    /* both open: as before */
+    plug_in();
+    both(500);
+    CHECK(UP() && !me->secured && !peer->secured);
+
+    /* key made here, typed there; the shown line is what set accepts */
+    shell("link key gen");
+    const char *shown = strstr(out, "link key set ");
+    CHECK(shown != NULL && my_key_set && me->secured);
+    char line[DECK_SHELL_LINE_LEN];
+    snprintf(line, sizeof line, "%.77s", shown);
+    uint8_t typed[32];
+    CHECK(unhex(line + 13, typed) == 32 && memcmp(typed, my_key, 32) == 0);
+
+    /* one side only: no link, either way round */
+    uint32_t refused = me->rejected, theirs = peer->rejected;
+    both(8000);
+    CHECK(!me->up && !peer->up && me->rejected > refused && peer->rejected > theirs);
+
+    /* a different key: no link */
+    memset(peer_key, 0x11, 32);
+    peer_key_set = true;
+    peer_link_init();
+    refused = me->rejected;
+    both(3000);
+    CHECK(!me->up && !peer->up && me->rejected > refused);
+
+    /* the same key: up, and it stays up */
+    memcpy(peer_key, my_key, 32);
+    peer_link_init();
+    refused = me->rejected;
+    theirs = peer->rejected;
+    both(1500);
+    CHECK(UP() && me->secured && peer->secured && me->rtt_ms <= 200);
+    both(20000);
+    CHECK(UP() && me->rejected == refused && peer->rejected == theirs && me->peer_telem[0] == 'u');
+
+    /* messages work and are not readable on the wire */
+    leds[0] = false;
+    CHECK(peer_link_send_intent("lights on"));
+    bool plain = false;
+    for (size_t i = 0; i + 6 <= to_me.n; i++) {
+        plain = plain || memcmp(to_me.d + i, "lights", 6) == 0;
+    }
+    CHECK(!plain && to_me.n > 0);
+    pipe_t recorded = to_me;
+    deliver();
+    CHECK(leds[0]);
+
+    /* the same message again is refused */
+    leds[0] = false;
+    deck_link_rx(recorded.d, recorded.n);
+    CHECK(!leds[0] && me->rejected == refused + 1);
+
+    /* changed on the way, with the checksum put right again */
+    CHECK(peer_link_send_intent("lights on"));
+    uint8_t f[DECK_LINK_MAX_FRAME], w[DECK_LINK_MAX_WIRE];
+    size_t n = deck_link_cobs_decode(to_me.d, to_me.n - 1, f, sizeof f);
+    CHECK(n > 25);
+    for (size_t at = 1; at < n - 2; at++) { /* any byte after the version */
+        uint8_t g[DECK_LINK_MAX_FRAME];
+        memcpy(g, f, n);
+        g[at] ^= 0x04;
+        uint16_t crc = deck_link_crc16(g, n - 2);
+        g[n - 2] = (uint8_t)crc;
+        g[n - 1] = (uint8_t)(crc >> 8);
+        size_t wn = deck_link_cobs_encode(g, n, w, sizeof w - 1);
+        w[wn++] = 0;
+        refused = me->rejected;
+        deck_link_rx(w, wn);
+        if (at == 1) {
+            /* the type byte: a data frame posing as another type fails too */
+            CHECK(me->rejected == refused + 1);
+        }
+        CHECK(!leds[0]);
+    }
+    deliver(); /* the genuine one still gets through */
+    CHECK(leds[0] && UP());
+
+    /* an open command is refused by a secured board */
+    leds[0] = false;
+    const uint8_t cmd[] = {1, DECK_LINK_CMD, 0, 'l', 'e', 'd', ' ', '0', ' ', 'o', 'n', 0, 0};
+    memcpy(f, cmd, sizeof cmd);
+    uint16_t crc = deck_link_crc16(f, 11);
+    f[11] = (uint8_t)crc;
+    f[12] = (uint8_t)(crc >> 8);
+    n = deck_link_cobs_encode(f, 13, w, sizeof w - 1);
+    w[n++] = 0;
+    refused = me->rejected;
+    deck_link_rx(w, n);
+    CHECK(!leds[0] && me->rejected == refused + 1);
+
+    /* a message to me bounced back at its sender is refused */
+    both(4000);
+    CHECK(peer_link_send_intent("lights on"));
+    theirs = peer->rejected;
+    peer_link_rx(to_me.d, to_me.n);
+    CHECK(peer->rejected == theirs + 1);
+    to_me.n = 0;
+
+    /* record a whole conversation from its start, restart one side, play it back:
+     * no link and no action, though the key is right */
+    plug_in();
+    static uint8_t tape[8192];
+    size_t taped = 0;
+    for (int i = 0; i < 20; i++) {
+        fake_ms += 100;
+        deck_link_tick(fake_ms);
+        peer_link_tick(fake_ms);
+        if (i == 15) {
+            CHECK(UP() && peer_link_send_intent("lights on"));
+        }
+        CHECK(taped + to_me.n <= sizeof tape);
+        memcpy(tape + taped, to_me.d, to_me.n);
+        taped += to_me.n;
+        deliver();
+    }
+    CHECK(leds[0]);
+    leds[0] = false;
+    to_me.n = to_peer.n = 0;
+    deck_link_attach(pipe_write, &to_peer, "a"); /* restart; the peer is gone */
+    for (int i = 0; i < 3; i++) {
+        fake_ms += 1000;
+        deck_link_tick(fake_ms);
+        deck_link_rx(tape, taped);
+        CHECK(!me->up && !leds[0]);
+        to_peer.n = 0;
+    }
+    /* played at a live link, the old hellos do not disturb it for long */
+    plug_in();
+    both(1500);
+    CHECK(UP());
+    deck_link_rx(tape, taped);
+    both(3000);
+    CHECK(UP() && !leds[0]);
+
+    /* one side restarts and the other has not noticed: back within seconds */
+    peer_link_attach(pipe_write, &to_me, "b");
+    both(1500);
+    CHECK(UP());
+    both(10000);
+    CHECK(UP());
+
+    /* a frame that arrives just after the main loop read the clock is not a timeout */
+    fake_ms += 2;
+    CHECK(peer_link_send_intent("lights off"));
+    deliver();
+    deck_link_tick(fake_ms - 1);
+    CHECK(UP());
+
+    /* lost messages at any point of the handshake heal by themselves */
+    for (unsigned lose = 0; lose < 64; lose++) {
+        plug_in();
+        for (unsigned i = 0; i < 6; i++) {
+            fake_ms += 500;
+            deck_link_tick(fake_ms);
+            peer_link_tick(fake_ms);
+            if (lose & (1u << i)) {
+                if (i % 2) {
+                    to_me.n = 0;
+                } else {
+                    to_peer.n = 0;
+                }
+            }
+            deliver();
+        }
+        both(9000);
+        CHECK(UP());
+    }
+
+    /* our own hellos coming back (TX wired to RX) are not a peer */
+    to_me.n = to_peer.n = 0;
+    deck_link_attach(wire_write, NULL, "loop");
+    wire_len = 0;
+    for (int i = 0; i < 5; i++) {
+        fake_ms += 1000;
+        deck_link_tick(fake_ms);
+        wire_deliver();
+    }
+    CHECK(!me->up);
+
+    /* the self-test runs open even with a key */
+    deck_link_set_self_test(true);
+    deck_link_attach(wire_write, NULL, "loop");
+    deck_link_tick(fake_ms);
+    wire_deliver();
+    CHECK(me->up && !me->secured);
+
+    /* key commands: refused for a peer's command and over the network */
+    uint8_t before[32];
+    memcpy(before, my_key, 32);
+    CHECK(deck_link_run("link key clear"));
+    wire_deliver();
+    CHECK(my_key_set);
+    deck_link_set_self_test(false);
+    console_local = false;
+    shell("link key gen");
+    CHECK(strstr(out, "USB console") != NULL && memcmp(before, my_key, 32) == 0);
+    console_local = true;
+    good_random = false;
+    shell("link key gen");
+    CHECK(strstr(out, "randomness") != NULL && memcmp(before, my_key, 32) == 0);
+    good_random = true;
+    shell("link key set 1234");
+    CHECK(memcmp(before, my_key, 32) == 0);
+    shell("link key"); /* shows an id, never the key */
+    CHECK(strstr(out, "key id") != NULL);
+    char hex[9];
+    snprintf(hex, sizeof hex, "%02x%02x%02x%02x", my_key[0], my_key[1], my_key[2], my_key[3]);
+    CHECK(strstr(out, hex) == NULL);
+    shell("log all");
+    CHECK(strstr(out, "gen") == NULL && strstr(out, "key changed") != NULL);
+    shell("link key clear");
+    CHECK(!my_key_set);
+    deck_link_detach();
+    while (deck_event_pop(&ev)) {
+    }
+}
+
 int main(void)
 {
     test_event_queue();
@@ -554,6 +905,8 @@ int main(void)
     test_log();
     test_ring();
     test_panel();
+    test_crypto();
+    test_secure_link();
     printf("%d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

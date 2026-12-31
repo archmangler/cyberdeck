@@ -8,7 +8,8 @@
 
 CORE_SRCS := core/src/deck_event.c core/src/deck_app.c core/src/deck_console.c \
              core/src/deck_shell.c core/src/deck_telemetry.c core/src/deck_main.c \
-             core/src/deck_link.c core/src/deck_intent.c core/src/deck_time.c core/src/deck_log.c core/src/deck_panel.c
+             core/src/deck_link.c core/src/deck_intent.c core/src/deck_time.c core/src/deck_log.c core/src/deck_panel.c \
+             core/src/deck_crypto.c
 APP_SRCS  := apps/apps.c apps/launcher.c apps/sysinfo.c apps/ledlab.c
 
 HOST_CC     ?= cc
@@ -27,9 +28,9 @@ run: host
 
 test: build/host/test_core
 	./build/host/test_core
-build/host/test_core: $(CORE_SRCS) tests/test_core.c core/include/*.h
+build/host/test_core: $(CORE_SRCS) tests/test_core.c tests/peer_link.c core/include/*.h
 	@mkdir -p $(dir $@)
-	$(HOST_CC) $(HOST_CFLAGS) -o $@ $(CORE_SRCS) tests/test_core.c
+	$(HOST_CC) $(HOST_CFLAGS) -o $@ $(CORE_SRCS) tests/test_core.c tests/peer_link.c
 
 h573:
 	$(MAKE) -C ports/h573i_dk

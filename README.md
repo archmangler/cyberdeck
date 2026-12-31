@@ -14,6 +14,7 @@ Plan and background: see the project doc "AI cyberdeck on the STM32N6570-DK: pla
 core/include/deck.h       DeckOS API: events, apps, shell, telemetry, main loop
 core/include/deck_port.h  what a board must provide (console, LEDs, button, time)
 core/include/deck_link.h  deck link: board-to-board protocol (events, remote commands, telemetry)
+core/include/deck_crypto.h SHA-256, HMAC and ChaCha20-Poly1305 for the link
 core/include/deck_panel.h  status page text: the linked board's sensors and link health
 core/src/                 the portable core (no hardware code)
 apps/                     launcher, sysinfo, ledlab, and the app table (apps.c)
@@ -308,6 +309,10 @@ newer boards can add types without breaking older ones.
 | `link` | status: transport, peer, round-trip time, peer telemetry, counters |
 | `link run <command>` | run a command on the peer, e.g. `link run sysinfo`, `link run led 1 on` |
 | `link do <intent>` | ask the peer to run an intent, e.g. `link do open sysinfo` |
+| `link key` | is the link secured, and the key's id (never the key) |
+| `link key gen` | make a new key here and show it once |
+| `link key set <64 hex digits>` | use the other board's key |
+| `link key clear` | remove the key: the link is open again |
 | `link fwd keyword\|all\|off` | which local events go to the peer |
 | `link send <type> <source> <arg>` | inject an event on the peer (testing) |
 | `link tcp on\|off` | K10: accept a peer on TCP port 7777 (saved) |
@@ -355,9 +360,33 @@ beeps "done". "Computer, open camera" fails (the simulator has no camera)
 and the K10 beeps "failed". From any board's shell, `do <intent>` runs an
 intent locally and `link do <intent>` asks the peer.
 
-Security: the link has no password. Anyone who can reach port 7777 can run
-shell commands, so `link tcp` is off by default; turn it on only on a network
-you trust.
+### Securing the link
+
+Without a key the link is open: anyone who can reach the wires, or port 7777
+after `link tcp on`, can run shell commands. Give both boards the same key:
+
+1. On the H573I-DK's USB console: `link key gen`. It prints a `link key set ...`
+   line, once.
+2. Type that line on the K10's USB console.
+3. `link` on either board should now say `secured`, with the same key id on
+   both. The H573I-DK's status page shows `secured` too.
+
+From then on both boards refuse any peer without the key. Messages are
+encrypted and authenticated (ChaCha20-Poly1305); forged, repeated and
+unkeyed messages are dropped, counted as "refused" and logged as `SEC`
+warnings. Each connection uses fresh random numbers from both sides, so a
+recording cannot be played back later, even after a restart. `link key`
+changes are accepted only from a board's own USB console: not over the link,
+and not while someone is logged in over telnet. The simulator keeps its key in
+a file: `--link-key FILE`.
+
+What it does not do: the key is stored unencrypted in each board's flash, so
+someone holding a board can extract it; someone who learns the key can also
+read recorded traffic; and nothing stops a person at the wires from cutting or
+jamming them. The code is our own, checked against the published test vectors
+and Apple's CryptoKit, but has had no independent review. The K10 only makes
+keys while its Wi-Fi is on (its random generator needs the radio), so the
+H573I-DK is the better place for `gen`.
 
 ### Wiring the H573I-DK to the K10
 
@@ -375,7 +404,8 @@ on from boot; `link uart off` turns it off until the next reset, `link` shows
 line errors, and `link uart test` links the board to itself with no wires,
 which checks everything but the cable (`link uart on` ends it).
 
-The wire has no password either: whoever can reach it can run commands.
+Until you set a key, whoever can reach the wire can run commands: see
+"Securing the link".
 
 ## Next steps
 

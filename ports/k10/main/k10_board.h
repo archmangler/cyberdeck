@@ -89,6 +89,8 @@ bool k10_wifi_connected(void);  /* app_wifi.c */
 bool k10_wifi_ip(char *buf, size_t len);
 void k10_net_tools_init(void); /* k10_net_tools.c: net, ping, traceroute, nslookup */
 void k10_telnet_off(void);      /* app_wifi.c */
+bool k10_telnet_active(void);   /* someone is logged in over the network */
+bool k10_wifi_running(void);    /* radio on, connected or not */
 
 /* k10_sensors.c: AHT20 temperature/humidity, LTR-303 light, SC7A20H accelerometer */
 typedef struct {

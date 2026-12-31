@@ -22,17 +22,17 @@ BSP_DIR  := $(CUBE_H5)/Drivers/BSP/STM32H573I-DK
 
 HAL_SRCS := $(addprefix $(HAL_DIR)/Src/stm32h5xx_hal, .c _cortex.c _rcc.c _rcc_ex.c _gpio.c \
               _pwr.c _pwr_ex.c _flash.c _flash_ex.c _uart.c _uart_ex.c _icache.c \
-              _dma.c _dma_ex.c _exti.c _sram.c) \
+              _dma.c _dma_ex.c _exti.c _sram.c _rng.c _rng_ex.c) \
             $(HAL_DIR)/Src/stm32h5xx_ll_fmc.c
 ST7789   := $(CUBE_H5)/Drivers/BSP/Components/st7789h2
 BSP_SRCS := $(BSP_DIR)/stm32h573i_discovery.c $(BSP_DIR)/stm32h573i_discovery_lcd.c \
             $(ST7789)/st7789h2.c $(ST7789)/st7789h2_reg.c
 
 DECK_SRCS := $(addprefix $(ROOT)/core/src/, deck_event.c deck_app.c deck_console.c \
-               deck_shell.c deck_telemetry.c deck_main.c deck_link.c deck_intent.c deck_time.c deck_log.c deck_panel.c) \
+               deck_shell.c deck_telemetry.c deck_main.c deck_link.c deck_intent.c deck_time.c deck_log.c deck_panel.c deck_crypto.c) \
              $(addprefix $(ROOT)/apps/, apps.c launcher.c sysinfo.c ledlab.c)
 
-PORT_SRCS := Src/main.c Src/port_h573.c Src/h573_screen.c Src/h573_link.c Src/stm32h5xx_it.c Src/system_stm32h5xx.c
+PORT_SRCS := Src/main.c Src/port_h573.c Src/h573_screen.c Src/h573_link.c Src/h573_security.c Src/stm32h5xx_it.c Src/system_stm32h5xx.c
 ASM_SRCS  := Startup/startup_stm32h573iikxq.s
 
 SRCS := $(PORT_SRCS) $(DECK_SRCS) $(HAL_SRCS) $(BSP_SRCS)

@@ -406,6 +406,9 @@ static void cmd_wifi(int argc, char **argv)
     }
 }
 
+bool k10_telnet_active(void) { return client_fd >= 0 && authed; }
+bool k10_wifi_running(void) { return wifi_up; }
+
 void k10_telnet_off(void)
 {
     set_telnet(false);

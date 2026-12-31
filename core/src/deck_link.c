@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "deck.h"
+#include "deck_crypto.h"
 #include "deck_link.h"
 #include "deck_port.h"
 
@@ -23,6 +24,22 @@ static bool (*port_cmd)(int argc, char **argv);
 static void (*intent_ack)(bool ok, const char *msg);
 static size_t (*telem_extra)(char *buf, size_t len);
 static uint8_t intent_id;
+
+/* security: see deck_link.h */
+#define NONCE 16u
+#define SETTLE_MS 3000u /* frames still under way from the last session are not attacks */
+#define NOTE_MS 60000u  /* log the same problem at most this often */
+
+static uint8_t link_key[DECK_KEY_LEN];
+static bool have_key, self_test;
+static uint8_t my_next[NONCE]; /* offered in our hellos; used for one session at most */
+static struct {
+    bool live;
+    uint8_t mine[NONCE], peer[NONCE], tx_key[DECK_KEY_LEN], rx_key[DECK_KEY_LEN];
+    uint32_t tx_count, rx_count, since_ms;
+} ses;
+static uint8_t echo_to[NONCE]; /* the peer nonce our pending hello answers */
+static bool confirm_pending;   /* tell the peer we took up its nonce */
 
 static uint8_t rx_buf[DECK_LINK_MAX_WIRE];
 static size_t rx_len;
@@ -91,6 +108,35 @@ size_t deck_link_cobs_decode(const uint8_t *in, size_t len, uint8_t *out, size_t
     return o;
 }
 
+static bool secure(void) { return have_key && !self_test; }
+
+static void hello_tag(const uint8_t *frame, size_t len, uint8_t tag[DECK_TAG_LEN])
+{
+    uint8_t k[DECK_SHA256_LEN], full[DECK_SHA256_LEN];
+    deck_hmac_sha256(link_key, sizeof link_key, "deck link 2 hello", 17, k);
+    deck_hmac_sha256(k, sizeof k, frame, len, full);
+    memcpy(tag, full, DECK_TAG_LEN);
+    deck_wipe(k, sizeof k);
+}
+
+static void session_key(const uint8_t *from, const uint8_t *to, uint8_t out[DECK_KEY_LEN])
+{
+    uint8_t in[16 + 2 * NONCE] = "deck link 2 data";
+    memcpy(in + 16, from, NONCE);
+    memcpy(in + 16 + NONCE, to, NONCE);
+    deck_hmac_sha256(link_key, sizeof link_key, in, sizeof in, out);
+}
+
+static void frame_nonce(uint32_t count, uint8_t n[12])
+{
+    memset(n, 0, 12);
+    for (int i = 0; i < 4; i++) {
+        n[i] = (uint8_t)(count >> (8 * i));
+    }
+}
+
+static void end_session(void) { deck_wipe(&ses, sizeof ses); }
+
 bool deck_link_send(uint8_t type, const void *payload, size_t len)
 {
     if (tx_fn == NULL || len > DECK_LINK_MAX_PAYLOAD) {
@@ -98,16 +144,40 @@ bool deck_link_send(uint8_t type, const void *payload, size_t len)
     }
     uint8_t frame[DECK_LINK_MAX_FRAME];
     uint8_t wire[DECK_LINK_MAX_WIRE];
+    size_t head = 3;
     frame[0] = DECK_LINK_VERSION;
     frame[1] = type;
     frame[2] = tx_seq++;
-    if (len > 0) {
-        memcpy(frame + 3, payload, len);
+    if (secure()) {
+        bool hello = type == DECK_LINK_HELLO;
+        if (!hello && (!ses.live || ses.tx_count == UINT32_MAX)) {
+            return false;
+        }
+        uint32_t count = hello ? 0 : ++ses.tx_count;
+        frame[0] = DECK_LINK_VERSION_SECURE;
+        for (int i = 0; i < 4; i++) {
+            frame[3 + i] = (uint8_t)(count >> (8 * i));
+        }
+        head = 7;
     }
-    uint16_t crc = deck_link_crc16(frame, 3 + len);
-    frame[3 + len] = (uint8_t)crc;
-    frame[4 + len] = (uint8_t)(crc >> 8);
-    size_t n = deck_link_cobs_encode(frame, 5 + len, wire, sizeof wire - 1);
+    if (len > 0) {
+        memcpy(frame + head, payload, len);
+    }
+    size_t end = head + len;
+    if (secure()) {
+        if (type == DECK_LINK_HELLO) {
+            hello_tag(frame, end, frame + end);
+        } else {
+            uint8_t nonce[12];
+            frame_nonce(ses.tx_count, nonce);
+            deck_aead_seal(ses.tx_key, nonce, frame, head, frame + head, len, frame + end);
+        }
+        end += DECK_TAG_LEN;
+    }
+    uint16_t crc = deck_link_crc16(frame, end);
+    frame[end] = (uint8_t)crc;
+    frame[end + 1] = (uint8_t)(crc >> 8);
+    size_t n = deck_link_cobs_encode(frame, end + 2, wire, sizeof wire - 1);
     if (n == 0) {
         return false;
     }
@@ -143,19 +213,29 @@ static void put32(uint8_t *p, uint32_t v)
 static uint16_t get16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 static uint32_t get32(const uint8_t *p) { return get16(p) | ((uint32_t)get16(p + 2) << 16); }
 
-static void send_hello(bool reply)
+/* mine: the nonce to offer, echo: the peer's (NULL if not known). Unused when open. */
+static void send_hello(bool reply, const uint8_t *mine, const uint8_t *echo)
 {
-    uint8_t p[1 + 32 + 12];
+    uint8_t p[1 + 2 * NONCE + 32 + 12];
+    size_t at = 1;
     const char *board = deck_port_board_name();
     size_t bl = strlen(board), vl = strlen(DECK_VERSION);
     bl = bl > 31 ? 31 : bl;
     vl = vl > 11 ? 11 : vl;
     p[0] = reply ? 1 : 0;
-    memcpy(p + 1, board, bl);
-    p[1 + bl] = 0;
-    memcpy(p + 2 + bl, DECK_VERSION, vl);
-    p[2 + bl + vl] = 0;
-    deck_link_send(DECK_LINK_HELLO, p, 3 + bl + vl);
+    if (secure()) {
+        memcpy(p + 1, mine, NONCE);
+        memset(p + 1 + NONCE, 0, NONCE);
+        if (echo != NULL) {
+            memcpy(p + 1 + NONCE, echo, NONCE);
+        }
+        at += 2 * NONCE;
+    }
+    memcpy(p + at, board, bl);
+    p[at + bl] = 0;
+    memcpy(p + at + 1 + bl, DECK_VERSION, vl);
+    p[at + 1 + bl + vl] = 0;
+    deck_link_send(DECK_LINK_HELLO, p, at + 2 + bl + vl);
 }
 
 bool deck_link_send_event(uint16_t type, uint16_t source, uint32_t arg)
@@ -231,17 +311,105 @@ static const char *event_name(uint16_t type)
     }
 }
 
-static void handle_frame(const uint8_t *f, size_t len, uint32_t now)
+/* A frame that arrived whole but may not be used. Logged without flooding. */
+static void reject(const char *why, uint32_t now)
 {
-    if (len < 5 || f[0] != DECK_LINK_VERSION ||
+    static const char *last_why;
+    static uint32_t noted_ms;
+    st.rejected++;
+    st.last_reject_ms = now;
+    if (why != last_why || now - noted_ms >= NOTE_MS) {
+        last_why = why;
+        noted_ms = now;
+        deck_log(DECK_LOG_WARN, "SEC", "%s", why);
+        deck_printf("\r\nlink: %s\r\n", why);
+        deck_shell_prompt();
+    }
+}
+
+/* Checks a secured hello and moves the handshake on. True if it is genuine
+ * and brings the link up (or renews it). */
+static bool secure_hello(const uint8_t *f, size_t len, const uint8_t *p, size_t n, uint32_t now)
+{
+    uint8_t want[DECK_TAG_LEN];
+    if (n < 1 + 2 * NONCE + 2) {
+        reject("refused a malformed hello", now);
+        return false;
+    }
+    hello_tag(f, len, want);
+    if (!deck_equal_ct(want, f + len, sizeof want)) {
+        reject("refused a board with a different key", now);
+        return false;
+    }
+    const uint8_t *theirs = p + 1, *echo = p + 1 + NONCE;
+    if (memcmp(theirs, my_next, NONCE) == 0 || (ses.live && memcmp(theirs, ses.mine, NONCE) == 0)) {
+        return false; /* our own hello, reflected */
+    }
+    if (memcmp(echo, my_next, NONCE) == 0) {
+        memcpy(ses.mine, my_next, NONCE);
+        memcpy(ses.peer, theirs, NONCE);
+        session_key(ses.mine, ses.peer, ses.tx_key);
+        session_key(ses.peer, ses.mine, ses.rx_key);
+        ses.tx_count = ses.rx_count = 0;
+        ses.since_ms = now;
+        ses.live = true;
+        deck_port_random(my_next, sizeof my_next);
+        confirm_pending = true;
+        return true;
+    }
+    if (!ses.live || memcmp(echo, ses.mine, NONCE) != 0 || memcmp(theirs, ses.peer, NONCE) != 0) {
+        memcpy(echo_to, theirs, NONCE); /* maybe old, maybe a restarted peer: let it prove itself */
+        hello_pending = true;
+    }
+    return false;
+}
+
+static void handle_frame(uint8_t *f, size_t len, uint32_t now)
+{
+    if (len < 5 || (f[0] != DECK_LINK_VERSION && f[0] != DECK_LINK_VERSION_SECURE) ||
         deck_link_crc16(f, len - 2) != (uint16_t)(f[len - 2] | (f[len - 1] << 8))) {
         st.rx_errors++;
         st.last_error_ms = now;
         return;
     }
     const uint8_t type = f[1];
-    const uint8_t *p = f + 3;
-    const size_t n = len - 5;
+    uint8_t *p = f + 3;
+    size_t n = len - 5;
+    if (secure() != (f[0] == DECK_LINK_VERSION_SECURE)) {
+        reject(secure() ? "refused an open message, the peer has no key"
+                        : "the peer is secured, set its key here: link key set", now);
+        return;
+    }
+    if (secure()) {
+        if (n < 4 + DECK_TAG_LEN) {
+            reject("refused a malformed message", now);
+            return;
+        }
+        p = f + 7;
+        n -= 4 + DECK_TAG_LEN;
+        if (type == DECK_LINK_HELLO) {
+            if (!secure_hello(f, 7 + n, p, n, now)) {
+                return;
+            }
+            p += 2 * NONCE; /* from here on as in an open hello */
+            n -= 2 * NONCE;
+            p[0] = 1; /* the handshake sends its own answers */
+        } else {
+            uint8_t nonce[12];
+            uint32_t count = get32(f + 3);
+            if (!ses.live) {
+                return; /* from before our restart: our hellos bring the peer round */
+            }
+            frame_nonce(count, nonce);
+            if (count <= ses.rx_count || !deck_aead_open(ses.rx_key, nonce, f, 7, p, n, p + n)) {
+                if (now - ses.since_ms >= SETTLE_MS) {
+                    reject(count <= ses.rx_count ? "refused a repeated message" : "refused a forged message", now);
+                }
+                return;
+            }
+            ses.rx_count = count;
+        }
+    }
     st.rx_frames++;
     st.last_rx_ms = now;
 
@@ -264,9 +432,9 @@ static void handle_frame(const uint8_t *f, size_t len, uint32_t now)
             st.up = true;
             st.up_since_ms = now;
             time_due = true; /* share our clock with the new peer */
-            deck_printf("\r\nlink: up, peer %s (DeckOS %s) over %s\r\n", st.peer_board, st.peer_version,
-                        st.transport);
-            deck_log(DECK_LOG_INFO, "LINK", "up: %s", st.peer_board);
+            deck_printf("\r\nlink: up, peer %s (DeckOS %s) over %s, %s\r\n", st.peer_board, st.peer_version,
+                        st.transport, st.secured ? "secured" : "open (no key)");
+            deck_log(DECK_LOG_INFO, "LINK", "up%s: %s", st.secured ? ", secured" : "", st.peer_board);
             deck_shell_prompt();
         }
         return;
@@ -377,6 +545,21 @@ static void handle_frame(const uint8_t *f, size_t len, uint32_t now)
 
 /* -------------------------------------------------------- public API */
 
+/* Forgets the peer; the next tick says hello again. */
+static void restart(void)
+{
+    end_session();
+    deck_port_random(my_next, sizeof my_next);
+    hello_pending = confirm_pending = false;
+    st.up = false;
+    st.secured = secure();
+    st.peer_board[0] = st.peer_version[0] = st.peer_telem[0] = '\0';
+    last_hello_ms = deck_port_millis() - DECK_LINK_HELLO_MS;
+    waiting_output = false;
+}
+
+void deck_link_set_self_test(bool on) { self_test = on; }
+
 void deck_link_attach(deck_link_write_fn write, void *ctx, const char *transport_name)
 {
     tx_fn = write;
@@ -384,11 +567,8 @@ void deck_link_attach(deck_link_write_fn write, void *ctx, const char *transport
     rx_len = 0;
     rx_overflow = false;
     st.attached = write != NULL;
-    st.up = false;
     st.transport = transport_name != NULL ? transport_name : "?";
-    st.peer_board[0] = st.peer_version[0] = st.peer_telem[0] = '\0';
-    last_hello_ms = deck_port_millis() - DECK_LINK_HELLO_MS; /* hello on the next tick */
-    waiting_output = false;
+    restart();
 }
 
 void deck_link_detach(void)
@@ -398,6 +578,7 @@ void deck_link_detach(void)
         deck_log(DECK_LOG_WARN, "LINK", "down");
     }
     tx_fn = NULL;
+    end_session();
     st.attached = st.up = false;
     waiting_output = false;
 }
@@ -436,17 +617,22 @@ void deck_link_tick(uint32_t now)
     }
     if (hello_pending) {
         hello_pending = false;
-        send_hello(true);
+        send_hello(true, my_next, echo_to);
+    }
+    if (confirm_pending) {
+        confirm_pending = false;
+        send_hello(true, ses.mine, ses.peer);
     }
     if (!st.up) {
         if (now - last_hello_ms >= DECK_LINK_HELLO_MS) {
             last_hello_ms = now;
-            send_hello(false);
+            send_hello(false, my_next, NULL);
         }
         return;
     }
-    if (now - st.last_rx_ms >= DECK_LINK_TIMEOUT_MS) {
+    if ((int32_t)(now - st.last_rx_ms) >= (int32_t)DECK_LINK_TIMEOUT_MS) { /* signed: a frame may be newer than now */
         st.up = false;
+        end_session();
         waiting_output = false;
         deck_printf("\r\nlink: lost %s\r\n", st.peer_board);
         deck_log(DECK_LOG_WARN, "LINK", "lost %s", st.peer_board);
@@ -524,6 +710,99 @@ const deck_link_status_t *deck_link_status(void) { return &st; }
 
 /* -------------------------------------------------------------- shell */
 
+static void print_key_state(void)
+{
+    if (!have_key) {
+        deck_puts(" security: OPEN, no key (link key gen)\r\n");
+        return;
+    }
+    uint8_t id[DECK_SHA256_LEN]; /* lets you compare two boards without showing the key */
+    deck_hmac_sha256(link_key, sizeof link_key, "deck link 2 id", 14, id);
+    deck_printf(" security: %s, key id %02x%02x%02x%02x, refused %lu\r\n",
+                self_test ? "off for the self-test" : "secured", id[0], id[1], id[2], id[3],
+                (unsigned long)st.rejected);
+}
+
+static int hex_digit(char c)
+{
+    return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}
+
+static bool parse_key(const char *s, uint8_t key[DECK_KEY_LEN])
+{
+    if (strlen(s) != 2 * DECK_KEY_LEN) {
+        return false;
+    }
+    uint8_t any = 0;
+    for (size_t i = 0; i < DECK_KEY_LEN; i++) {
+        int h = hex_digit(s[2 * i]), l = hex_digit(s[2 * i + 1]);
+        if (h < 0 || l < 0) {
+            return false;
+        }
+        key[i] = (uint8_t)(h * 16 + l);
+        any |= key[i];
+    }
+    return any != 0;
+}
+
+static void use_key(const uint8_t *key)
+{
+    bool saved = deck_port_key_save(key);
+    have_key = key != NULL;
+    if (have_key) {
+        memcpy(link_key, key, sizeof link_key);
+    } else {
+        deck_wipe(link_key, sizeof link_key);
+    }
+    restart();
+    deck_log(DECK_LOG_WARN, "SEC", have_key ? "link key changed" : "link key removed, link is open");
+    if (!saved) {
+        deck_log(DECK_LOG_ERROR, "SEC", "link key not saved");
+        deck_puts("link: NOT SAVED: this lasts only until the next reset\r\n");
+    }
+}
+
+static void cmd_key(int argc, char **argv)
+{
+    uint8_t key[DECK_KEY_LEN];
+    if (argc == 2) {
+        print_key_state();
+        return;
+    }
+    if (in_remote_cmd || !deck_port_console_local()) {
+        deck_puts("link key: only from this board's own USB console\r\n");
+        return;
+    }
+    if (argc == 3 && strcmp(argv[2], "gen") == 0) {
+        if (!deck_port_random(key, sizeof key)) {
+            deck_puts("link key: no good source of randomness here, use gen on the other board\r\n");
+            return;
+        }
+        use_key(key);
+        deck_puts("New key. On the other board's USB console type this line. It is not shown again:\r\n\r\nlink key set ");
+        for (size_t i = 0; i < sizeof key; i++) {
+            deck_printf("%02x", key[i]);
+        }
+        deck_puts("\r\n\r\n");
+        print_key_state();
+    } else if (argc == 4 && strcmp(argv[2], "set") == 0) {
+        bool ok = parse_key(argv[3], key);
+        deck_wipe(argv[3], strlen(argv[3]));
+        if (!ok) {
+            deck_puts("link key: a key is 64 hex digits\r\n");
+            return;
+        }
+        use_key(key);
+        print_key_state();
+    } else if (argc == 3 && strcmp(argv[2], "clear") == 0) {
+        use_key(NULL);
+        print_key_state();
+    } else {
+        deck_puts("usage: link key [gen | set <64 hex digits> | clear]\r\n");
+    }
+    deck_wipe(key, sizeof key);
+}
+
 static void print_status(void)
 {
     if (!st.attached) {
@@ -546,6 +825,7 @@ static void print_status(void)
     deck_printf(" frames rx %lu tx %lu, errors %lu\r\n fwd: %s\r\n", (unsigned long)st.rx_frames,
                 (unsigned long)st.tx_frames, (unsigned long)st.rx_errors,
                 fwd_mask == 0 ? "off" : (fwd_mask == DECK_LINK_FWD_ALL ? "all" : "keyword"));
+    print_key_state();
     if (port_cmd != NULL) {
         char *none[1] = {"link"};
         port_cmd(1, none);
@@ -556,6 +836,8 @@ static void cmd_link(int argc, char **argv)
 {
     if (argc == 1) {
         print_status();
+    } else if (strcmp(argv[1], "key") == 0) {
+        cmd_key(argc, argv);
     } else if (strcmp(argv[1], "run") == 0 && argc >= 3) {
         /* rejoin the words; quote any that hold spaces */
         char line[DECK_LINK_MAX_PAYLOAD + 1];
@@ -602,7 +884,7 @@ static void cmd_link(int argc, char **argv)
             deck_puts("link: not connected\r\n");
         }
     } else if (port_cmd == NULL || !port_cmd(argc, argv)) {
-        deck_puts("usage: link [run <cmd> | do <intent> | fwd keyword|all|off | send <type> <src> <arg>]\r\n");
+        deck_puts("usage: link [key .. | run <cmd> | do <intent> | fwd keyword|all|off | send <type> <src> <arg>]\r\n");
     }
 }
 
@@ -610,4 +892,11 @@ static const deck_cmd_t link_cmds[] = {
     {"link", "board link: link [run <cmd> | fwd ..]", cmd_link},
 };
 
-void deck_link_init(void) { deck_shell_register(link_cmds, 1); }
+void deck_link_init(void)
+{
+    deck_shell_register(link_cmds, 1);
+    have_key = deck_port_key_load(link_key);
+    if (st.attached) {
+        restart(); /* the port attached before the key was known */
+    }
+}

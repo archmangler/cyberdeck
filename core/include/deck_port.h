@@ -26,4 +26,15 @@ void deck_port_poll(void);
 void deck_port_idle(void); /* nothing to do: may sleep until an interrupt */
 void deck_port_reboot(void);
 
+/* The deck link's shared key, kept through resets. Load returns false if none
+ * is stored; saving NULL erases it. */
+bool deck_port_key_load(uint8_t key[32]);
+bool deck_port_key_save(const uint8_t *key);
+/* Fills buf with bytes that never repeat. Returns true only if they are also
+ * unpredictable enough to make a key from (a running hardware generator). */
+bool deck_port_random(uint8_t *buf, size_t len);
+/* True if whoever types and reads the console has the board in hand (USB),
+ * not a network login. */
+bool deck_port_console_local(void);
+
 #endif /* DECK_PORT_H */

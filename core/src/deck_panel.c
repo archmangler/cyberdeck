@@ -83,11 +83,16 @@ void deck_panel_build(const deck_link_status_t *st, uint32_t now, deck_panel_lin
 
     bool recent = st->rx_errors > 0 && now - st->last_error_ms < RECENT_MS;
     if (st->up) {
-        snprintf(a, sizeof a, "Link  %lu ms", (unsigned long)st->rtt_ms);
+        snprintf(a, sizeof a, "Link  %lu ms %s", (unsigned long)st->rtt_ms, st->secured ? "secured" : "open");
     } else {
         snprintf(a, sizeof a, "Link  --");
     }
-    snprintf(b, sizeof b, "errors %lu", (unsigned long)st->rx_errors);
+    if (st->rejected > 0) {
+        recent = recent || now - st->last_reject_ms < RECENT_MS;
+        snprintf(b, sizeof b, "refused %lu", (unsigned long)st->rejected);
+    } else {
+        snprintf(b, sizeof b, "err %lu", (unsigned long)st->rx_errors);
+    }
     line(&out[3], a, b, stale || recent);
 
     if (have) {

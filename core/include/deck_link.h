@@ -22,8 +22,21 @@
  * Ports attach a transport (a write function) and feed received bytes to
  * deck_link_rx(). The core does the rest from deck_step().
  *
- * There is no authentication: anything that can reach the transport can
- * run shell commands. Keep network transports opt-in and on trusted networks.
+ * Security. Without a key the link is open: anything that can reach the
+ * transport can run shell commands. With the same 32-byte key on both boards
+ * ("link key") it is secured, and a board with a key ignores every open frame:
+ *
+ *   [ver=2][type][seq][counter u32][payload, encrypted][tag 16][crc16]
+ *
+ * Hellos carry two random nonces, the sender's and an echo of the receiver's,
+ * and an HMAC-SHA-256 tag (not encrypted). A board is up once it has seen its
+ * own latest nonce echoed, which a recording cannot do. Each direction then
+ * gets its own session key, HMAC(key, label | sender nonce | receiver nonce),
+ * for ChaCha20-Poly1305 with the counter as nonce. A counter that does not
+ * grow is a replay. Every nonce starts one session at most.
+ *
+ * Limits: whoever learns the key can read recorded traffic too, and nothing
+ * stops someone who can reach the wire from jamming it.
  */
 #ifndef DECK_LINK_H
 #define DECK_LINK_H
@@ -36,7 +49,8 @@
 
 #define DECK_LINK_VERSION 1u
 #define DECK_LINK_MAX_PAYLOAD 200u
-#define DECK_LINK_MAX_FRAME (3u + DECK_LINK_MAX_PAYLOAD + 2u)
+#define DECK_LINK_VERSION_SECURE 2u
+#define DECK_LINK_MAX_FRAME (3u + 4u + DECK_LINK_MAX_PAYLOAD + 16u + 2u)
 #define DECK_LINK_MAX_WIRE (DECK_LINK_MAX_FRAME + DECK_LINK_MAX_FRAME / 254u + 2u)
 
 #define DECK_LINK_HELLO_MS 1000u     /* hello every second until the peer answers */
@@ -57,7 +71,7 @@
 #define DECK_SRC_VISION 5u /* DECK_EV_USER: the vision model found arg objects */
 
 typedef enum {
-    DECK_LINK_HELLO = 1, /* u8 reply flag, "board\0version\0" */
+    DECK_LINK_HELLO = 1, /* u8 reply flag, (secured: nonce 16, echo 16,) "board\0version\0" */
     DECK_LINK_PING = 2,  /* u32 sender time */
     DECK_LINK_PONG = 3,  /* the ping's u32, echoed */
     DECK_LINK_EVENT = 4, /* u16 type, u16 source, u32 arg */
@@ -79,6 +93,9 @@ typedef void (*deck_link_write_fn)(const uint8_t *data, size_t len, void *ctx);
 
 typedef struct {
     bool attached, up;
+    bool secured;      /* a key is set and in use */
+    uint32_t rejected; /* frames that arrived whole but failed the security checks */
+    uint32_t last_reject_ms;
     const char *transport;
     char peer_board[32];
     char peer_version[12];
@@ -95,7 +112,11 @@ void deck_link_rx(const uint8_t *data, size_t len); /* feed received bytes */
 /* Called by the core: timers from deck_step(), forwarding from event dispatch. */
 void deck_link_tick(uint32_t now_ms);
 void deck_link_on_event(const deck_event_t *ev);
-void deck_link_init(void); /* registers the "link" shell command */
+void deck_link_init(void); /* loads the key, registers the "link" shell command */
+
+/* For a transport that ends inside this board (a self-test): run it open even
+ * if a key is set. Call before attaching. */
+void deck_link_set_self_test(bool on);
 
 /* A port can add its own "link" subcommands (transport settings). The
  * handler gets the full argv and returns true if it handled them; it is also

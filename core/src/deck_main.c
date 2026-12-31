@@ -74,7 +74,7 @@ void deck_step(void)
     }
 
     deck_telemetry_tick(now);
-    deck_link_tick(now);
+    deck_link_tick(deck_port_millis()); /* not now: frames may have arrived since */
     deck_log_tick(now);
 
     if (!busy) {

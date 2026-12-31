@@ -127,6 +127,7 @@ static void set_mode(int want)
         return;
     }
     mode = want;
+    deck_link_set_self_test(want == MODE_LOOP);
     deck_link_attach(link_write, NULL, want == MODE_LOOP ? "uart self-test" : "uart");
 }
 
