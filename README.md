@@ -136,6 +136,10 @@ Flash the prebuilt image (needs `esptool`: `pip3 install esptool`, or use your E
 python3 -m esptool --chip esp32s3 -p /dev/cu.usbmodem* write-flash 0x0 ports/k10/prebuilt/deckos_k10_merged.bin
 ```
 
+This image also blanks the K10's saved settings (Wi-Fi, passwords, link key).
+To update a K10 and keep them, build from source and write only the program:
+`esptool ... write-flash 0x10000 ports/k10/build/deckos_k10.bin`.
+
 If it won't connect, hold BOOT while plugging in the USB cable to enter
 download mode, flash, then press RST.
 
