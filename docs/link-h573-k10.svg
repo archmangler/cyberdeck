@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900" font-family="Helvetica, Arial, sans-serif"><title>Deck link wiring: STM32H573I-DK to UNIHIKER K10</title><rect width="1200" height="900" fill="#fff"/>
+<text x="40" y="50" font-size="28" fill="#1b1f22" text-anchor="start" font-weight="700" >Deck link: STM32H573I-DK to UNIHIKER K10</text>
+<text x="40" y="80" font-size="18" fill="#4a5156" text-anchor="start" font-weight="400" >Three wires, 3.3 V signals, 115200 baud. Unplug both boards from USB before wiring.</text>
+<rect x="40" y="110" width="1120" height="235" rx="12" fill="#eef4fa" stroke="#1769aa" stroke-width="2"/>
+<text x="64" y="145" font-size="22" fill="#1b1f22" text-anchor="start" font-weight="700" >STM32H573I-DK, underside</text>
+<text x="64" y="170" font-size="16" fill="#4a5156" text-anchor="start" font-weight="400" >Long row of black sockets, printed labels readable left to right</text>
+<rect x="70" y="256" width="528" height="46" rx="4" fill="#22272a"/>
+<rect x="85" y="264" width="30" height="30" rx="3" fill="#4b5257" stroke="#6a7176" stroke-width="1"/>
+<text x="100" y="245" font-size="13" fill="#6a7176" text-anchor="middle" font-weight="400" >D15</text>
+<rect x="137" y="264" width="30" height="30" rx="3" fill="#4b5257" stroke="#6a7176" stroke-width="1"/>
+<text x="152" y="245" font-size="13" fill="#6a7176" text-anchor="middle" font-weight="400" >D14</text>
+<rect x="189" y="264" width="30" height="30" rx="3" fill="#4b5257" stroke="#6a7176" stroke-width="1"/>
+<text x="204" y="245" font-size="13" fill="#6a7176" text-anchor="middle" font-weight="400" >AVDD</text>
+<rect x="241" y="264" width="30" height="30" rx="3" fill="#2f3437" stroke="#fff" stroke-width="3"/>
+<text x="256" y="245" font-size="14" fill="#2f3437" text-anchor="middle" font-weight="700" >GND</text>
+<rect x="293" y="264" width="30" height="30" rx="3" fill="#4b5257" stroke="#6a7176" stroke-width="1"/>
+<text x="308" y="245" font-size="13" fill="#6a7176" text-anchor="middle" font-weight="400" >D13</text>
+<rect x="345" y="264" width="30" height="30" rx="3" fill="#4b5257" stroke="#6a7176" stroke-width="1"/>
+<text x="360" y="245" font-size="13" fill="#6a7176" text-anchor="middle" font-weight="400" >D12</text>
+<rect x="397" y="264" width="30" height="30" rx="3" fill="#4b5257" stroke="#6a7176" stroke-width="1"/>
+<text x="412" y="245" font-size="13" fill="#6a7176" text-anchor="middle" font-weight="400" >D11</text>
+<rect x="449" y="264" width="30" height="30" rx="3" fill="#4b5257" stroke="#6a7176" stroke-width="1"/>
+<text x="464" y="245" font-size="13" fill="#6a7176" text-anchor="middle" font-weight="400" >D10</text>
+<rect x="501" y="264" width="30" height="30" rx="3" fill="#4b5257" stroke="#6a7176" stroke-width="1"/>
+<text x="516" y="245" font-size="13" fill="#6a7176" text-anchor="middle" font-weight="400" >D9</text>
+<rect x="553" y="264" width="30" height="30" rx="3" fill="#4b5257" stroke="#6a7176" stroke-width="1"/>
+<text x="568" y="245" font-size="13" fill="#6a7176" text-anchor="middle" font-weight="400" >D8</text>
+<text x="336" y="325" font-size="14" fill="#4a5156" text-anchor="middle" font-weight="400" >CN13</text>
+<rect x="684" y="256" width="424" height="46" rx="4" fill="#22272a"/>
+<rect x="699" y="264" width="30" height="30" rx="3" fill="#4b5257" stroke="#6a7176" stroke-width="1"/>
+<text x="714" y="245" font-size="13" fill="#6a7176" text-anchor="middle" font-weight="400" >D7</text>
+<rect x="751" y="264" width="30" height="30" rx="3" fill="#4b5257" stroke="#6a7176" stroke-width="1"/>
+<text x="766" y="245" font-size="13" fill="#6a7176" text-anchor="middle" font-weight="400" >D6</text>
+<rect x="803" y="264" width="30" height="30" rx="3" fill="#4b5257" stroke="#6a7176" stroke-width="1"/>
+<text x="818" y="245" font-size="13" fill="#6a7176" text-anchor="middle" font-weight="400" >D5</text>
+<rect x="855" y="264" width="30" height="30" rx="3" fill="#4b5257" stroke="#6a7176" stroke-width="1"/>
+<text x="870" y="245" font-size="13" fill="#6a7176" text-anchor="middle" font-weight="400" >D4</text>
+<rect x="907" y="264" width="30" height="30" rx="3" fill="#4b5257" stroke="#6a7176" stroke-width="1"/>
+<text x="922" y="245" font-size="13" fill="#6a7176" text-anchor="middle" font-weight="400" >D3</text>
+<rect x="959" y="264" width="30" height="30" rx="3" fill="#4b5257" stroke="#6a7176" stroke-width="1"/>
+<text x="974" y="245" font-size="13" fill="#6a7176" text-anchor="middle" font-weight="400" >D2</text>
+<rect x="1011" y="264" width="30" height="30" rx="3" fill="#c77700" stroke="#fff" stroke-width="3"/>
+<text x="1026" y="245" font-size="14" fill="#c77700" text-anchor="middle" font-weight="700" >D1/TX</text>
+<rect x="1063" y="264" width="30" height="30" rx="3" fill="#1769aa" stroke="#fff" stroke-width="3"/>
+<text x="1078" y="245" font-size="14" fill="#1769aa" text-anchor="middle" font-weight="700" >D0/RX</text>
+<text x="898" y="325" font-size="14" fill="#4a5156" text-anchor="middle" font-weight="400" >CN15</text>
+<rect x="40" y="560" width="1120" height="215" rx="12" fill="#fdf5e8" stroke="#c77700" stroke-width="2"/>
+<text x="64" y="750" font-size="22" fill="#1b1f22" text-anchor="start" font-weight="700" >UNIHIKER K10</text>
+<text x="250" y="750" font-size="16" fill="#4a5156" text-anchor="start" font-weight="400" >P0 and P1 3-pin ports (or the P0, P1 and GND pads on the edge connector)</text>
+<rect x="330" y="590" width="250" height="110" rx="8" fill="#fff" stroke="#8a9196" stroke-width="2"/>
+<text x="455" y="690" font-size="16" fill="#1b1f22" text-anchor="middle" font-weight="700" >P0 port</text>
+<circle cx="375" cy="620" r="14" fill="#1769aa" stroke="#1769aa" stroke-width="3"/>
+<text x="375" y="660" font-size="15" fill="#1769aa" text-anchor="middle" font-weight="700" >P0 (TX)</text>
+<circle cx="455" cy="620" r="14" fill="#fff" stroke="#c62828" stroke-width="3"/>
+<path d="M447 612l16 16M463 612l-16 16" stroke="#c62828" stroke-width="3"/>
+<text x="455" y="660" font-size="15" fill="#c62828" text-anchor="middle" font-weight="700" >3V3</text>
+<circle cx="535" cy="620" r="14" fill="#2f3437" stroke="#2f3437" stroke-width="3"/>
+<text x="535" y="660" font-size="15" fill="#2f3437" text-anchor="middle" font-weight="700" >GND</text>
+<rect x="790" y="590" width="250" height="110" rx="8" fill="#fff" stroke="#8a9196" stroke-width="2"/>
+<text x="915" y="690" font-size="16" fill="#1b1f22" text-anchor="middle" font-weight="700" >P1 port</text>
+<circle cx="835" cy="620" r="14" fill="#c77700" stroke="#c77700" stroke-width="3"/>
+<text x="835" y="660" font-size="15" fill="#c77700" text-anchor="middle" font-weight="700" >P1 (RX)</text>
+<circle cx="915" cy="620" r="14" fill="#fff" stroke="#c62828" stroke-width="3"/>
+<path d="M907 612l16 16M923 612l-16 16" stroke="#c62828" stroke-width="3"/>
+<text x="915" y="660" font-size="15" fill="#c62828" text-anchor="middle" font-weight="700" >3V3</text>
+<circle cx="995" cy="620" r="14" fill="#fff" stroke="#8a9196" stroke-width="3"/>
+<text x="995" y="660" font-size="15" fill="#6a7176" text-anchor="middle" font-weight="400" >GND</text>
+<path d="M256 294V510H535V606" fill="none" stroke="#2f3437" stroke-width="6" stroke-linejoin="round"/>
+<rect x="180" y="414" width="152" height="32" rx="6" fill="#fff" stroke="#2f3437" stroke-width="2"/>
+<text x="256" y="436" font-size="17" fill="#2f3437" text-anchor="middle" font-weight="700">1  GND to GND</text>
+<path d="M1078 294V385H375V606" fill="none" stroke="#1769aa" stroke-width="6" stroke-linejoin="round"/>
+<rect x="564.2" y="369" width="151.6" height="32" rx="6" fill="#fff" stroke="#1769aa" stroke-width="2"/>
+<text x="640" y="391" font-size="17" fill="#1769aa" text-anchor="middle" font-weight="700" >2  D0/RX to P0</text>
+<path d="M1026 294V450H835V606" fill="none" stroke="#c77700" stroke-width="6" stroke-linejoin="round"/>
+<rect x="844.2" y="434" width="151.6" height="32" rx="6" fill="#fff" stroke="#c77700" stroke-width="2"/>
+<text x="920" y="456" font-size="17" fill="#c77700" text-anchor="middle" font-weight="700" >3  D1/TX to P1</text>
+<text x="40" y="815" font-size="19" fill="#c62828" text-anchor="start" font-weight="700" >Leave every 3V3 pin unconnected: each board keeps its own USB power.</text>
+<text x="40" y="845" font-size="17" fill="#1b1f22" text-anchor="start" font-weight="400" >TX goes to RX on both signal wires. Connect GND first. Go by the printed labels, not by wire colours.</text>
+<text x="40" y="873" font-size="14" fill="#6a7176" text-anchor="start" font-weight="400" >Sources: ST UM3143 rev 2, table 31 and figure 5; DFRobot DFR0992 schematic V1.0, sheet 1 (J4, J5). Not to scale.</text>
+</svg>

@@ -5,6 +5,7 @@
 #include "deck.h"
 #include "deck_link.h"
 #include "deck_port.h"
+#include "deck_ring.h"
 
 static int failures, checks;
 #define CHECK(cond)                                                                \
@@ -466,6 +467,23 @@ static void test_log(void)
     CHECK(strcmp(hms, "08:53:20") == 0);
 }
 
+static void test_ring(void)
+{
+    static volatile uint8_t mem[8];
+    deck_ring_t r = {mem, sizeof mem, 0xFFFFFFFCu, 0xFFFFFFFCu}; /* indices wrap mid-test */
+    CHECK(deck_ring_get(&r) == -1);
+    for (unsigned round = 0; round < 3; round++) {
+        for (unsigned i = 0; i < 8; i++) {
+            CHECK(deck_ring_put(&r, (uint8_t)(0xF8u + i)));
+        }
+        CHECK(!deck_ring_put(&r, 1) && deck_ring_used(&r) == 8);
+        for (unsigned i = 0; i < 8; i++) {
+            CHECK(deck_ring_get(&r) == (int)(0xF8u + i));
+        }
+        CHECK(deck_ring_get(&r) == -1);
+    }
+}
+
 int main(void)
 {
     test_event_queue();
@@ -479,6 +497,7 @@ int main(void)
     test_link_framing();
     test_link_session();
     test_log();
+    test_ring();
     printf("%d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

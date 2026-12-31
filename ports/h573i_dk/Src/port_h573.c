@@ -2,12 +2,14 @@
  *   console  USART1 (PA9/PA10) -> ST-LINK virtual COM port, 115200 8N1
  *   LEDs     LD1 green, LD2 orange, LD3 red, LD4 blue (via the ST BSP)
  *   screen   240x240 LCD: operations log or console mirror (h573_screen.c)
+ *   link     USART3 on the Arduino header, D0/D1 (h573_link.c)
  *   button   B2 "USER" (PC13), active high; short and long press events
  *   timing   SysTick 1 ms (HAL), DWT cycle counter for microseconds */
 #include "main.h"
 
 #include "deck.h"
 #include "deck_port.h"
+#include "h573_link.h"
 #include "h573_screen.h"
 
 #define RX_BUF_LEN 128u            /* power of two */
@@ -69,6 +71,7 @@ void deck_port_init(void)
 
     log_reset_reason();
     h573_screen_init();
+    h573_link_init();
 }
 
 /* --------------------------------------------------------- console */
@@ -143,6 +146,7 @@ bool deck_port_led_get(unsigned i)
 
 void deck_port_poll(void)
 {
+    h573_link_poll();
     h573_screen_poll();
 
     static bool stable, last_raw;

@@ -17,7 +17,7 @@ core/include/deck_link.h  deck link: board-to-board protocol (events, remote com
 core/src/                 the portable core (no hardware code)
 apps/                     launcher, sysinfo, ledlab, and the app table (apps.c)
 ports/host/               runs DeckOS in a macOS or Linux terminal (link over TCP or serial)
-ports/h573i_dk/           STM32H573I-DK firmware (clock, BSP, UART console, LCD)
+ports/h573i_dk/           STM32H573I-DK firmware (clock, BSP, UART console, LCD, link)
 ports/k10/                UNIHIKER K10 firmware (ESP-IDF; USB + telnet console, LCD, camera, mic, voice, Wi-Fi, link)
 tests/test_core.c         host unit tests for the core
 tools/fetch_vendor.sh     fetches the parts of ST's STM32CubeH5 the firmware needs
@@ -352,10 +352,28 @@ Security: the link has no password. Anyone who can reach port 7777 can run
 shell commands, so `link tcp` is off by default; turn it on only on a network
 you trust.
 
+### Wiring the H573I-DK to the K10
+
+![Wiring: GND to GND, D0/RX to P0, D1/TX to P1](docs/link-h573-k10.svg)
+
+| H573I-DK, underside | | K10 |
+| --- | --- | --- |
+| `GND` (CN13 pin 7) | to | `GND` |
+| `D0/RX` (CN15 pin 1, PB11) | from | `P0` (GPIO1, TX) |
+| `D1/TX` (CN15 pin 2, PB10) | to | `P1` (GPIO2, RX) |
+
+Signals are 3.3 V. Leave the 3V3 pins unconnected: each board keeps its own
+USB power. Then type `link uart on` on the K10 (saved). The H573I-DK's side is
+on from boot; `link uart off` turns it off until the next reset, `link` shows
+line errors, and `link uart test` links the board to itself with no wires,
+which checks everything but the cable (`link uart on` ends it).
+
+The wire has no password either: whoever can reach it can run commands.
+
 ## Next steps
 
 1. ThreadX plus touch and LVGL on the 240x240 LCD (text log done): a real launcher screen.
-2. H573 and N6 link transports (a USART on the Arduino header), so the K10 joins them over the deck link.
+2. N6 link transport, so it joins the H573 and K10 on the deck link.
 3. microSD (FileX): settings and logs.
 4. K10 roadmap on top of the link: voice front end for the whole deck, Wi-Fi gateway (time, status page), sensors into telemetry, sentry cam, small on-device vision models (all done), then the N6 side of the vision split, and the physical build.
 5. Port to the STM32N6570-DK: add `ports/n6570_dk/` and the camera and NPU services.
