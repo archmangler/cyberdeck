@@ -79,6 +79,8 @@ bool k10_audio_speaking(void); /* the microphone path ignores this time */
 void k10_say_volume(int v);   /* 0-10 */
 int k10_say_get_volume(void);
 void k10_report(void);        /* k10_speech.c: "Computer, report" */
+void k10_node_report(void); /* the linked H573I-DK */
+bool k10_node_linked(void);
 void k10_speech_init(void);
 
 /* k10_link.c: deck link over TCP 7777 and UART1 on the edge connector */

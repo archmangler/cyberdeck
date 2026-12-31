@@ -353,6 +353,15 @@ falls back to the K10 itself. "connect", "disconnect", "reboot", "confirm", "rem
 control", the sensor and sentry commands ("start sentry", "stop sentry",
 "take a photo"), "report" and "show commands" always act on the K10.
 
+**The security node by voice.** "Computer, security node ..." always goes to
+the linked H573I-DK, whichever mode is chosen: "lights on", "lights off",
+"go home", "system info", and "report" (or "status"), which the K10 speaks:
+the node's uptime, round trip, and a warning if the link has no key or the node
+has refused messages (the details are on the console). The K10 is the deck's
+only listener: the H573I-DK's microphones stay off, so two boards on one desk
+never both answer "Computer". `voice try security node report` runs any phrase
+without speaking.
+
 Try it with the simulator: "Computer, connect", start
 `./build/host/deckos_host --link <k10-ip>` on the Mac, then "Computer,
 remote control" and "Computer, system info": the Mac opens sysinfo and the K10

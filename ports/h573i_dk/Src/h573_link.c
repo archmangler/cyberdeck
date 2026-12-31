@@ -7,6 +7,7 @@
  * STMod+ and Pmod also carry a UART, but by default their solder bridges
  * select SPI. Both directions run from the interrupt through byte rings, so a
  * long frame does not hold up the main loop. */
+#include <stdio.h>
 #include <string.h>
 
 #include "main.h"
@@ -177,8 +178,17 @@ static bool link_cmd(int argc, char **argv)
     return false;
 }
 
+/* Shown by the other board, and read out by the K10's "security node report". */
+static size_t telem(char *buf, size_t len)
+{
+    int n = snprintf(buf, len, "refused=%lu drop=%lu", (unsigned long)deck_link_status()->rejected,
+                     (unsigned long)deck_stats.events_dropped);
+    return n > 0 ? (size_t)n : 0;
+}
+
 void h573_link_init(void)
 {
+    deck_link_set_telem_extra(telem);
     deck_link_set_port_cmd(link_cmd);
     set_mode(MODE_ON);
 }

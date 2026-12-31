@@ -7,6 +7,7 @@
  *
  * Shell:
  *   report                 speak and print the report
+ *   report node            the same for the linked H573I-DK ("security node report")
  *   say <words or numbers> speak words from the vocabulary, e.g. say status report 42
  *   say volume <0-10>      speech volume (saved)
  *   say stop               stop speaking */
@@ -23,6 +24,7 @@
 
 #include "deck.h"
 #include "deck_link.h"
+#include "deck_panel.h"
 #include "deck_port.h"
 #include "k10_board.h"
 #include "voice/clips.h"
@@ -134,20 +136,16 @@ static int chip_temp(float *c)
     return tsens != NULL && temperature_sensor_get_celsius(tsens, c) == ESP_OK;
 }
 
-void k10_report(void)
+static void begin(void)
 {
     text_len = 0;
     text[0] = '\0';
     k10_audio_start();
     k10_say_stop();
-    int warn_ids[8], warns = 0;
+}
 
-    say(K10_SAY_STATUS_REPORT);
-    end_sentence();
-
-    /* the K10 itself */
-    say(K10_SAY_K10);
-    uint32_t up = deck_port_millis() / 1000u;
+static void say_uptime(uint32_t up)
+{
     say(K10_SAY_UPTIME);
     if (up >= 86400u) {
         say_int((int)(up / 86400u));
@@ -160,6 +158,96 @@ void k10_report(void)
     say_int((int)(up / 60u % 60u));
     say(up / 60u % 60u == 1 ? K10_SAY_MINUTE : K10_SAY_MINUTES);
     end_sentence();
+}
+
+static void print_text(void)
+{
+    deck_puts("\r\n");
+    for (char *line = text, *nl; *line; line = nl + 1) { /* console wants \r\n */
+        nl = strchr(line, '\n');
+        if (nl == NULL) {
+            deck_printf("%s\r\n", line);
+            break;
+        }
+        *nl = '\0';
+        deck_printf("  %s\r\n", line);
+    }
+}
+
+bool k10_node_linked(void)
+{
+    const deck_link_status_t *ls = deck_link_status();
+    return ls->up && strstr(ls->peer_board, "H573") != NULL;
+}
+
+/* A number the node reports about itself, or 0. */
+static uint32_t node_value(const char *key)
+{
+    char v[12];
+    return deck_telem_get(deck_link_status()->peer_telem, key, v, sizeof v) ? (uint32_t)strtoul(v, NULL, 10) : 0;
+}
+
+/* "Security node report". There are no recorded clips for link security, so
+ * those findings are a spoken "Warning." and words on the console. */
+void k10_node_report(void)
+{
+    const deck_link_status_t *ls = deck_link_status();
+    begin();
+    say(K10_SAY_STATUS_REPORT);
+    say(K10_SAY_BOARD_H573);
+    end_sentence();
+    if (!k10_node_linked()) {
+        say(K10_SAY_WARNING);
+        say(K10_SAY_LINK_WARN);
+        end_sentence();
+        print_text();
+        return;
+    }
+    if (ls->peer_telem[0] != '\0') { /* none in the first seconds of a link */
+        say_uptime(node_value("up") + (deck_port_millis() - ls->telem_ms) / 1000u);
+    }
+    say(K10_SAY_LINK_UP);
+    say(K10_SAY_ROUND_TRIP);
+    say_int((int)ls->rtt_ms);
+    say(K10_SAY_MILLISECONDS);
+    end_sentence();
+
+    uint32_t refused = node_value("refused"), dropped = node_value("drop");
+    int warns = !ls->secured + (refused > 0) + (dropped > 0);
+    if (warns == 0) {
+        say(K10_SAY_ALL_NOMINAL);
+    } else {
+        char b[48];
+        say(warns == 1 ? K10_SAY_WARNING : K10_SAY_WARNINGS);
+        if (!ls->secured) {
+            add_text("The link has no key.");
+        }
+        if (refused > 0) {
+            snprintf(b, sizeof b, "The node refused %lu messages.", (unsigned long)refused);
+            add_text(b);
+        }
+        if (dropped > 0) {
+            snprintf(b, sizeof b, "The node dropped %lu events.", (unsigned long)dropped);
+            add_text(b);
+        }
+    }
+    end_sentence();
+    say(K10_SAY_END_OF_REPORT);
+    end_sentence();
+    print_text();
+}
+
+void k10_report(void)
+{
+    begin();
+    int warn_ids[8], warns = 0;
+
+    say(K10_SAY_STATUS_REPORT);
+    end_sentence();
+
+    /* the K10 itself */
+    say(K10_SAY_K10);
+    say_uptime(deck_port_millis() / 1000u);
     float ct;
     if (chip_temp(&ct)) {
         say(K10_SAY_CHIP_TEMPERATURE);
@@ -307,16 +395,7 @@ void k10_report(void)
     end_sentence();
     say(K10_SAY_END_OF_REPORT);
     end_sentence();
-    deck_puts("\r\n");
-    for (char *line = text, *nl; *line; line = nl + 1) { /* console wants \r\n */
-        nl = strchr(line, '\n');
-        if (nl == NULL) {
-            deck_printf("%s\r\n", line);
-            break;
-        }
-        *nl = '\0';
-        deck_printf("  %s\r\n", line);
-    }
+    print_text();
 }
 
 /* ------------------------------------------------------------- shell */
@@ -403,13 +482,15 @@ static void cmd_say(int argc, char **argv)
 
 static void cmd_report(int argc, char **argv)
 {
-    (void)argc;
-    (void)argv;
-    k10_report();
+    if (argc == 2 && strcmp(argv[1], "node") == 0) {
+        k10_node_report();
+    } else {
+        k10_report();
+    }
 }
 
 static const deck_cmd_t speech_cmds[] = {
-    {"report", "spoken status report (also: Computer, report)", cmd_report},
+    {"report", "spoken status report: report [node]", cmd_report},
     {"say", "speak: say <words/numbers> | volume 0-10 | stop", cmd_say},
 };
 

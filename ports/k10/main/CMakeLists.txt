@@ -11,7 +11,7 @@ idf_component_register(
         ${DECK}/core/src/deck_console.c ${DECK}/core/src/deck_shell.c
         ${DECK}/core/src/deck_telemetry.c ${DECK}/core/src/deck_main.c
         ${DECK}/core/src/deck_link.c ${DECK}/core/src/deck_intent.c ${DECK}/core/src/deck_time.c
-        ${DECK}/core/src/deck_log.c ${DECK}/core/src/deck_crypto.c
+        ${DECK}/core/src/deck_log.c ${DECK}/core/src/deck_crypto.c ${DECK}/core/src/deck_panel.c
         ${DECK}/apps/launcher.c
         ${DECK}/apps/sysinfo.c ${DECK}/apps/ledlab.c
     INCLUDE_DIRS . ${DECK}/core/include
