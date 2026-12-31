@@ -5,6 +5,7 @@
 #include "deck.h"
 #include "deck_link.h"
 #include "deck_port.h"
+#include "deck_power.h"
 #include "deck_crypto.h"
 #include "deck_panel.h"
 #include "deck_ring.h"
@@ -693,6 +694,71 @@ static void shell(const char *cmd)
 }
 #define UP() (deck_link_status()->up && peer_link_status()->up)
 
+static int slept, told_ok, told_no;
+static void fake_sleep(void) { slept++; }
+static void power_told(bool ok, const char *msg) { (void)msg; told_ok += ok; told_no += !ok; }
+static void ticks(uint32_t ms) /* the power timer only: the link stands still */
+{
+    for (uint32_t t = 0; t < ms; t += 100) {
+        fake_ms += 100;
+        deck_power_tick();
+    }
+}
+static void test_power(bool secured)
+{
+    static deck_power_t p = {.sleep = fake_sleep, .done = power_told, .wake_hint = "press to wake", .obey_peer = true};
+    deck_power_init(&p);
+    slept = told_ok = told_no = 0;
+    CHECK(deck_link_status()->up && deck_link_status()->secured == secured);
+
+    /* asked by the peer: only over a secured link, and it gets an answer first */
+    CHECK(peer_link_send_intent("power down"));
+    deliver();
+    CHECK(deck_power_pending() == secured && told_ok == secured && to_peer.n > 0);
+    ticks(DECK_POWER_WAIT_MS - 100);
+    CHECK(slept == 0);
+    ticks(200);
+    CHECK(slept == secured && !deck_power_pending());
+    deliver();
+    char m[64];
+    p.obey_peer = false;
+    CHECK(!deck_intent_run("power down", m, sizeof m) && strstr(m, "does not") != NULL && !deck_power_pending());
+    p.obey_peer = true;
+
+    /* this board alone needs nobody */
+    slept = told_ok = told_no = 0;
+    shell("power");
+    CHECK(strstr(out, "usage") != NULL && !deck_power_pending());
+    shell("power down");
+    CHECK(deck_power_pending() && strstr(out, "press to wake") != NULL && !deck_power_down(false));
+    ticks(DECK_POWER_WAIT_MS + 100);
+    CHECK(slept == 1 && told_ok == 1);
+
+    /* both: the other one first */
+    slept = told_ok = told_no = 0;
+    to_peer.n = 0;
+    shell("power down all");
+    CHECK(deck_power_pending() == secured && told_no == !secured && (to_peer.n > 0) == secured);
+    to_peer.n = 0; /* not delivered: here both boards would share one state */
+    if (secured) {
+        CHECK(!deck_power_ack(true, "lights on")); /* a late answer to something else */
+        ticks(DECK_POWER_ACK_MS - 200);
+        CHECK(slept == 0 && deck_power_ack(true, "powering down") && told_ok == 1);
+        ticks(DECK_POWER_WAIT_MS + 100);
+        CHECK(slept == 1);
+        CHECK(deck_power_down(true) && deck_power_ack(false, "no") && told_no == 1); /* refused */
+        ticks(5000);
+        CHECK(deck_power_down(true));
+        ticks(DECK_POWER_ACK_MS + 100); /* silence */
+        CHECK(told_no == 2 && !deck_power_pending() && !deck_power_ack(true, "powering down"));
+        ticks(5000);
+        CHECK(slept == 1);
+        to_peer.n = 0;
+    }
+    plug_in();
+    both(1500);
+}
+
 static void test_secure_link(void)
 {
     const deck_link_status_t *me = deck_link_status(), *peer = peer_link_status();
@@ -704,6 +770,8 @@ static void test_secure_link(void)
     plug_in();
     both(500);
     CHECK(UP() && !me->secured && !peer->secured);
+    test_power(false);
+    CHECK(UP());
 
     /* key made here, typed there; the shown line is what set accepts */
     shell("link key gen");
@@ -734,6 +802,10 @@ static void test_secure_link(void)
     theirs = peer->rejected;
     both(1500);
     CHECK(UP() && me->secured && peer->secured && me->rtt_ms <= 200);
+    test_power(true);
+    CHECK(UP() && me->secured);
+    refused = me->rejected;
+    theirs = peer->rejected;
     both(20000);
     CHECK(UP() && me->rejected == refused && peer->rejected == theirs && me->peer_telem[0] == 'u');
 

@@ -436,6 +436,12 @@ static void apply(void)
     }
 }
 
+void deck_listen_off(void)
+{
+    st.tripwire = st.beacon = metering = false;
+    apply();
+}
+
 /* True when a new spectrum's worth of samples is in. */
 static bool feed(uint8_t b)
 {

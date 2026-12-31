@@ -156,6 +156,11 @@ esp_err_t k10_i2c_write(uint8_t addr, const uint8_t *data, size_t len);
 esp_err_t k10_i2c_read(uint8_t addr, uint8_t *data, size_t len);
 esp_err_t k10_i2c_read_regs(uint8_t addr, uint8_t reg, uint8_t *data, size_t len);
 bool k10_io_init(void);
+bool k10_io_sleep(void); /* instead of k10_io_init(): everything off, keys readable */
+
+/* k10_power.c */
+bool k10_power_boot(void); /* first thing in app_main; does not return if we are to sleep. True: just woken */
+void k10_power_init(void);
 bool k10_keys_read(bool *a_down, bool *b_down); /* false on I2C error */
 void k10_backlight(bool on);
 void k10_user_led(bool on);

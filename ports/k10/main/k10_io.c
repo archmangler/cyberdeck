@@ -80,7 +80,7 @@ void k10_rgb_show(void)
 
 /* --------------------------------------------------------------- init */
 
-bool k10_io_init(void)
+static bool exp_init(void)
 {
     i2c_master_bus_config_t bcfg = {
         .i2c_port = I2C_NUM_0,
@@ -103,7 +103,23 @@ bool k10_io_init(void)
         return false;
     }
     /* Port 0: P00, P01 outputs. Port 1: P17 output. Everything else input. */
-    bool ok = exp_write(EXP_CONFIG0, 0xFC) == ESP_OK && exp_write(EXP_CONFIG1, 0x7F) == ESP_OK;
+    return exp_write(EXP_CONFIG0, 0xFC) == ESP_OK && exp_write(EXP_CONFIG1, 0x7F) == ESP_OK;
+}
+
+/* For the power-down sleep: screen dark, camera in reset, LEDs off. */
+bool k10_io_sleep(void)
+{
+    bool ok = exp_init() && exp_write(EXP_OUTPUT0, 0) == ESP_OK && exp_write(EXP_OUTPUT1, 0) == ESP_OK;
+    if (rgb_init()) {
+        k10_rgb_show();
+        rmt_disable(rmt_chan); /* it would keep the chip from sleeping deeply */
+    }
+    return ok;
+}
+
+bool k10_io_init(void)
+{
+    bool ok = exp_init();
     /* Power-up sequence used by the factory firmware: backlight and camera
      * reset low for 100 ms, then high. */
     out0 = 0x00;

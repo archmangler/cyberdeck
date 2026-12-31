@@ -16,6 +16,7 @@
 
 #include "deck.h"
 #include "deck_port.h"
+#include "deck_power.h"
 #include "k10_board.h"
 
 #define DEBOUNCE_MS 20u
@@ -112,6 +113,7 @@ void deck_port_poll(void)
     k10_screen_refresh();
     k10_net_poll();
     k10_voice_poll();
+    deck_power_tick();
     k10_link_poll();
     k10_gateway_poll();
     k10_sensors_poll();
@@ -146,6 +148,7 @@ void deck_port_reboot(void)
 
 void app_main(void)
 {
+    bool woke = k10_power_boot();
     usb_serial_jtag_driver_config_t ucfg = {.rx_buffer_size = 256, .tx_buffer_size = 1024};
     usb_ok = usb_serial_jtag_driver_install(&ucfg) == ESP_OK;
 
@@ -162,6 +165,10 @@ void app_main(void)
 
     k10_link_init();
     deck_init();
+    k10_power_init();
+    if (woke) {
+        deck_log(DECK_LOG_INFO, "SYS", "woken by a button");
+    }
     for (;;) {
         deck_step();
     }

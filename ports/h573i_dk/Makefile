@@ -29,7 +29,7 @@ BSP_SRCS := $(BSP_DIR)/stm32h573i_discovery.c $(BSP_DIR)/stm32h573i_discovery_lc
             $(ST7789)/st7789h2.c $(ST7789)/st7789h2_reg.c
 
 DECK_SRCS := $(addprefix $(ROOT)/core/src/, deck_event.c deck_app.c deck_console.c \
-               deck_shell.c deck_telemetry.c deck_main.c deck_link.c deck_intent.c deck_time.c deck_log.c deck_panel.c deck_crypto.c) \
+               deck_shell.c deck_telemetry.c deck_main.c deck_link.c deck_power.c deck_intent.c deck_time.c deck_log.c deck_panel.c deck_crypto.c) \
              $(addprefix $(ROOT)/apps/, apps.c launcher.c sysinfo.c ledlab.c)
 
 # The outside network: DeckOS's own code on lwIP.
@@ -38,7 +38,7 @@ NET_SRCS := $(ROOT)/net/deck_net.c $(addprefix $(LWIP)/core/, init.c def.c dns.c
               netif.c pbuf.c raw.c timeouts.c udp.c ipv4/dhcp.c ipv4/etharp.c ipv4/icmp.c ipv4/ip4.c ipv4/ip4_addr.c) \
             $(LWIP)/netif/ethernet.c
 
-PORT_SRCS := Src/main.c Src/port_h573.c Src/h573_screen.c Src/h573_link.c Src/h573_security.c Src/h573_eth.c Src/h573_mic.c $(ROOT)/listen/deck_listen.c Src/stm32h5xx_it.c Src/system_stm32h5xx.c
+PORT_SRCS := Src/main.c Src/port_h573.c Src/h573_screen.c Src/h573_link.c Src/h573_security.c Src/h573_eth.c Src/h573_mic.c Src/h573_power.c $(ROOT)/listen/deck_listen.c Src/stm32h5xx_it.c Src/system_stm32h5xx.c
 ASM_SRCS  := Startup/startup_stm32h573iikxq.s
 
 SRCS := $(PORT_SRCS) $(DECK_SRCS) $(NET_SRCS) $(HAL_SRCS) $(BSP_SRCS)

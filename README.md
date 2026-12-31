@@ -169,6 +169,24 @@ by the firmware, not by hardware.
 
 Over an open link (no key) the peer can turn detectors off but not on.
 
+### Power down
+
+| Say, after "Computer" | Type on the K10 | What sleeps |
+|---|---|---|
+| "power down" | `power down` | the K10; the H573I-DK stays on guard |
+| "power down everything" | `power down all` | both, the H573I-DK first |
+
+By voice, "confirm" must follow. For both boards the link must be secured, and
+the H573I-DK must agree, or nothing sleeps. `power down` on the H573I-DK's own
+console works too.
+
+This is sleep, not a power cut: LEDs wired to the supply stay on. Hold A or B
+for a second to wake the K10, press the blue button to wake the H573I-DK, or
+reset either. Waking is a restart: settings and the link key stay, photos and
+logs in memory are lost, detectors are off. The K10's USB port disappears while
+it sleeps. With the K10 asleep, the H573I-DK's detectors still log, but nobody
+says "Warning." or takes a photo.
+
 ## UNIHIKER K10
 
 The K10 flashes over its own USB-C port (the ESP32-S3's native USB), so no

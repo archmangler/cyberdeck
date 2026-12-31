@@ -13,9 +13,11 @@
 #include "deck_port.h"
 #include "deck_listen.h"
 #include "deck_net.h"
+#include "deck_power.h"
 #include "h573_eth.h"
 #include "h573_link.h"
 #include "h573_mic.h"
+#include "h573_power.h"
 #include "h573_screen.h"
 
 #define RX_BUF_LEN 128u            /* power of two */
@@ -34,11 +36,14 @@ static const Led_TypeDef led_map[] = {LED1, LED2, LED3, LED4};
 
 static void log_reset_reason(void)
 {
+    bool woke = h573_power_woke();
     /* Every reset also pulls the reset pin low, so test that flag last. */
     if (__HAL_RCC_GET_FLAG(RCC_FLAG_IWDGRST) || __HAL_RCC_GET_FLAG(RCC_FLAG_WWDGRST)) {
         deck_log(DECK_LOG_WARN, "SYS", "reset by watchdog");
     } else if (__HAL_RCC_GET_FLAG(RCC_FLAG_LPWRRST)) {
         deck_log(DECK_LOG_WARN, "SYS", "reset by low-power fault");
+    } else if (woke) {
+        deck_log(DECK_LOG_INFO, "SYS", "woken by the blue button");
     } else if (__HAL_RCC_GET_FLAG(RCC_FLAG_SFTRST)) {
         deck_log(DECK_LOG_INFO, "SYS", "reset by software");
     } else if (__HAL_RCC_GET_FLAG(RCC_FLAG_BORRST)) {
@@ -81,6 +86,7 @@ void deck_port_init(void)
     h573_link_init();
     h573_eth_init();
     h573_mic_init();
+    h573_power_init();
 }
 
 /* --------------------------------------------------------- console */
@@ -166,6 +172,7 @@ void deck_port_poll(void)
     h573_link_poll();
     deck_net_tick();
     deck_listen_tick();
+    deck_power_tick();
     h573_screen_poll();
 
     static bool stable, last_raw;

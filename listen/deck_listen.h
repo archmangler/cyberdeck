@@ -35,6 +35,7 @@ typedef enum { DECK_LISTEN_SOUND, DECK_LISTEN_BEACON } deck_listen_alert_t;
 
 /* Registers the `listen` command. Nothing starts by itself. */
 void deck_listen_init(const deck_listen_mic_t *mic, void (*alert)(deck_listen_alert_t what));
+void deck_listen_off(void); /* everything, the microphone too */
 void deck_listen_tick(void); /* every main-loop pass */
 /* The K10 is making a noise: the tripwire ignores the next second or so. */
 void deck_listen_hush(void);

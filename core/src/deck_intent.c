@@ -6,6 +6,7 @@
 
 #include "deck.h"
 #include "deck_port.h"
+#include "deck_power.h"
 
 static void reply(char *msg, size_t len, const char *text)
 {
@@ -47,6 +48,9 @@ static bool run_intent(const char *intent, char *msg, size_t msg_len)
         }
         reply(msg, msg_len, on ? "lights on" : "lights off");
         return true;
+    }
+    if (strcmp(intent, "power down") == 0) {
+        return deck_power_peer_asks(msg, msg_len);
     }
     if (extra != NULL && extra(intent, msg, msg_len)) {
         return true;
