@@ -44,7 +44,7 @@ static page_t console; /* the console mirror, kept up to date in both views */
 static bool dirty[ROWS];
 static int cur_x, cur_y; /* console cursor */
 static bool ready, view_console, console_changed;
-static uint32_t orientation = LCD_ORIENTATION_PORTRAIT;
+static uint32_t orientation = LCD_ORIENTATION_LANDSCAPE; /* 2: upright on the desk */
 static uint16_t rowbuf[W * 16];
 static uint32_t log_seen, bar_ms;
 static bool refresh_all = true;
