@@ -163,7 +163,8 @@ by the firmware, not by hardware.
   over the link so they do not count, for two minutes at most.
 - **Beacon detector:** logs a clear tone from 17.5 to 21 kHz that jumps between
   pitches or switches on and off. Steady or drifting whines and jingling keys
-  do not count. It cannot see beacons hidden in wideband noise or made of very
+  do not count; after five seconds of one it looks past it for beacons beneath.
+  Heard on the board from 17.5 to 20.5 kHz. It cannot see beacons hidden in wideband noise or made of very
   short pulses, and hearing nothing does not prove there is none.
 
 Over an open link (no key) the peer can turn detectors off but not on.

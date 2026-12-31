@@ -87,3 +87,6 @@ flash: all
 
 clean:
 	rm -rf $(BUILD)
+
+# Runs 96 000 times a second while the microphone is on: speed before size.
+$(BUILD)/%deck_listen.o: CFLAGS += -O3

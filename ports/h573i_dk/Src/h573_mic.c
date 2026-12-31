@@ -15,14 +15,15 @@
 #include "h573_mic.h"
 
 #define BUF_LEN 61440u /* 160 ms at 384 kB/s */
-#define SAFE_MS 140u   /* read at least this often, or something was lost */
+#define BYTES_PER_MS 384u
+#define SPARE 6144u    /* 16 ms: closer than this to being overwritten counts as lost */
 
 static uint8_t buf[BUF_LEN] __attribute__((aligned(4)));
 static SAI_HandleTypeDef sai;
 static DMA_HandleTypeDef dma;
 static DMA_NodeTypeDef node;
 static DMA_QListTypeDef list;
-static uint32_t at, read_ms;
+static uint32_t at, read_ms, waiting; /* bytes left unread at read_ms */
 static volatile bool live;
 
 bool h573_mic_live(void) { return live; }
@@ -131,7 +132,7 @@ static bool mic_start(void)
                           .Speed = GPIO_SPEED_FREQ_HIGH,
                           .Alternate = GPIO_AF2_SAI1};
     HAL_GPIO_Init(GPIOD, &g);
-    at = 0;
+    at = waiting = 0;
     read_ms = HAL_GetTick();
     return true;
 }
@@ -158,16 +159,15 @@ static size_t mic_read(uint8_t *pdm, size_t max)
     uint32_t now = HAL_GetTick();
     size_t n = (head + BUF_LEN - at) % BUF_LEN;
     n = n > 4u ? n - 4u : 0; /* the last bytes may still be on their way */
-    if (now - read_ms >= SAFE_MS) {
+    bool lost = now - read_ms >= BUF_LEN / BYTES_PER_MS || waiting + (now - read_ms) * BYTES_PER_MS > BUF_LEN - SPARE;
+    read_ms = now;
+    if (lost) {
         at = head;
-        read_ms = now;
+        waiting = 0;
         return DECK_LISTEN_GAP;
     }
-    if (n > max) {
-        n = max; /* more to come: keep the old read_ms until caught up */
-    } else {
-        read_ms = now;
-    }
+    waiting = n > max ? n - max : 0;
+    n -= waiting;
     for (size_t i = 0; i < n; i++) {
         pdm[i] = buf[at];
         buf[at] = 0;

@@ -27,6 +27,8 @@ typedef struct {
     float tone_hz, tone_db; /* strongest tone from 17.5 to 21 kHz, 0 if none stands out */
     uint32_t trips, beacons, muted; /* counts since reset */
     uint32_t gaps;
+    uint32_t load_pct;   /* of the processor, over the last second */
+    uint32_t slowest_us; /* longest deck_listen_tick() since the microphone started */
 } deck_listen_status_t;
 
 typedef enum { DECK_LISTEN_SOUND, DECK_LISTEN_BEACON } deck_listen_alert_t;

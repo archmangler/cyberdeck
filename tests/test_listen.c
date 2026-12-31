@@ -73,6 +73,7 @@ static double beacon_slow(double t) { static const double f[] = {18200, 19800}; 
 static double beacon_close(double t) { static const double f[] = {18500, 18700}; return fsk(t, f, 2, 0.1, 0.002); }
 static double beacon_ook(double t) { return fmod(t, 0.4) < 0.18 ? tone(19000, t, 0.003) : 0; }
 static double beacon_tv(double t) { return beacon4(t) + talk_far(t) * 40 + 0.02 * sin(2 * M_PI * 3000 * t); }
+static double masked(double t) { return tone(17545, t, 0.008) + (t < 12 ? 0 : beacon4(t)); } /* a louder whine */
 static double beacon_faint(double t) { return beacon4(t) * 0.1; } /* 20 dB weaker: about -74 dB */
 static double at_f;
 static double at_hz(double t) { return tone(at_f, t, 0.5); }
@@ -280,6 +281,7 @@ int main(int argc, char **argv)
         CHECK(heard(beacon_ook, 5) == 1);
         CHECK(heard(beacon_close, 5) == 1);
         CHECK(heard(beacon_tv, 5) % 10 == 1);
+        CHECK(heard(masked, 18) == 1);
         room_level = 0.0002;
         CHECK(heard(beacon_faint, 5) == 1);
         room_level = 0.002;
@@ -288,6 +290,7 @@ int main(int argc, char **argv)
     }
     if (part == 0 || part == 5) { /* not beacons */
         CHECK(heard(whine, 20) == 0);
+        CHECK(heard(masked, 11.9) == 0);
         CHECK(logged("steady 19.2 kHz tone, not a beacon") == 1);
         CHECK(heard(drift, 25) == 0);
         CHECK(heard(wobble, 15) == 0);

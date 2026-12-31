@@ -2,7 +2,8 @@
  *
  * The microphone gives 3.072 million one-bit samples a second. A table-driven
  * filter turns every 32 of them into one sample at 96 kHz; a 1024-point
- * spectrum every 5.3 ms then feeds both detectors.
+ * spectrum every 5.3 ms then feeds both detectors. All of it is done in steps of
+ * a fraction of a millisecond, so that the main loop keeps its pace.
  *
  * Tripwire: 200 Hz to 8 kHz suddenly much louder than the room usually is.
  * Sounds the K10 makes itself are announced over the deck link and ignored.
@@ -36,7 +37,9 @@
 #define HOP 512u
 #define HOP_MS (1000.0f * (float)HOP / FS)
 #define BIN(hz) (((hz) * 2u * N / 96000u + 1u) / 2u)
-#define MAX_HOPS_PER_TICK 4
+#define CHUNK 256u          /* microphone bytes per step: 0.7 ms of sound */
+#define BUDGET_US 500u      /* no new step after this long in one tick */
+#define MAX_STEPS 400       /* the same, where there is no microsecond clock */
 
 #define SETTLE_MS 3000u     /* the microphone's own start-up, and the room */
 #define MIN_LEVEL_DB (-70.0f)
@@ -64,6 +67,7 @@ static void (*on_alert)(deck_listen_alert_t);
 static deck_listen_status_t st;
 static unsigned sens = 5;
 static uint32_t live_ms;
+static uint32_t load_ms, load_us; /* since when, and the time spent since */
 static uint32_t meter_until, meter_next;
 static bool metering;
 
@@ -88,23 +92,27 @@ static float bessel0(float x)
     return sum;
 }
 
-static void tables(void)
+static unsigned made; /* table steps done */
+#define TABLE_STEPS (TAPS + TAPS + N / 32u)
+
+/* One small step of the tables; false when there are none left. */
+static bool tables(void)
 {
-    static bool done;
-    if (done) {
-        return;
-    }
-    done = true;
     /* Kaiser-windowed low-pass: flat to 25 kHz, 80 dB down from 70 kHz, which
      * is what would fold back onto the bands we use. */
-    float h[TAPS * 8], total = 0;
+    static float h[TAPS * 8], total, w;
     const float n = TAPS * 8, fc = 48000.0f / (float)DECK_LISTEN_PDM_HZ, beta = 8.0f;
-    for (unsigned i = 0; i < TAPS * 8; i++) {
-        float t = (float)i - (n - 1) / 2, r = 2 * t / (n - 1);
-        h[i] = sinf(2 * PI_F * fc * t) / (PI_F * t) * bessel0(beta * sqrtf(1 - r * r));
-        total += h[i];
+    if (made >= TABLE_STEPS) {
+        return false;
     }
-    for (unsigned b = 0; b < TAPS; b++) {
+    if (made < TAPS) {
+        for (unsigned i = made * 8; i < made * 8 + 8; i++) {
+            float t = (float)i - (n - 1) / 2, r = 2 * t / (n - 1);
+            h[i] = sinf(2 * PI_F * fc * t) / (PI_F * t) * bessel0(beta * sqrtf(1 - r * r));
+            total += h[i];
+        }
+    } else if (made < 2 * TAPS) {
+        unsigned b = made - TAPS;
         for (unsigned v = 0; v < 256; v++) {
             float s = 0;
             for (unsigned k = 0; k < 8; k++) {
@@ -112,38 +120,47 @@ static void tables(void)
             }
             lut[b][v] = s / total;
         }
+    } else {
+        for (unsigned i = (made - 2 * TAPS) * 32; i < (made - 2 * TAPS) * 32 + 32; i++) {
+            float c = cosf(2 * PI_F * (float)i / (float)N);
+            window[i] = 0.5f - 0.5f * c;
+            w += window[i];
+            if (i < N / 2) {
+                cos_t[i] = c;
+                sin_t[i] = -sinf(2 * PI_F * (float)i / (float)N);
+            }
+        }
+        power_scale = 4.0f / (w * w) / 1.5f; /* a full-scale tone's three bins add up to 0 dB */
     }
-    float w = 0;
-    for (unsigned i = 0; i < N; i++) {
-        window[i] = 0.5f - 0.5f * cosf(2 * PI_F * (float)i / (float)N);
-        w += window[i];
-    }
-    power_scale = 4.0f / (w * w) / 1.5f; /* a full-scale tone's three bins add up to 0 dB */
-    for (unsigned i = 0; i < N / 2; i++) {
-        cos_t[i] = cosf(2 * PI_F * (float)i / (float)N);
-        sin_t[i] = -sinf(2 * PI_F * (float)i / (float)N);
-    }
+    made++;
+    return true;
 }
 
-static void spectrum(void)
+static unsigned fft_step; /* of the spectrum being made, 0 = none */
+#define FFT_DONE 12u
+
+/* One step of a spectrum: 1 takes the samples, 2 to 11 are the ten passes,
+ * the last also gives the power. True when it is ready. */
+static bool spectrum(void)
 {
-    float mean = 0;
-    for (unsigned i = 0; i < N; i++) {
-        mean += ring[i];
-    }
-    mean /= (float)N;
-    for (unsigned i = 0, j = 0; i < N; i++) { /* in bit-reversed order */
-        re[j] = (ring[(ring_at + i) % N] - mean) * window[i];
-        im[j] = 0;
-        unsigned m = N >> 1;
-        while (m > 0 && (j & m)) {
-            j ^= m;
-            m >>= 1;
+    if (fft_step == 1) {
+        float mean = 0;
+        for (unsigned i = 0; i < N; i++) {
+            mean += ring[i];
         }
-        j |= m;
-    }
-    for (unsigned half = 1; half < N; half *= 2) {
-        unsigned step = N / 2 / half;
+        mean /= (float)N;
+        for (unsigned i = 0, j = 0; i < N; i++) { /* in bit-reversed order */
+            re[j] = (ring[(ring_at + i) % N] - mean) * window[i];
+            im[j] = 0;
+            unsigned m = N >> 1;
+            while (m > 0 && (j & m)) {
+                j ^= m;
+                m >>= 1;
+            }
+            j |= m;
+        }
+    } else {
+        unsigned half = 1u << (fft_step - 2), step = N / 2 / half;
         for (unsigned k = 0; k < half; k++) {
             float c = cos_t[k * step], s = sin_t[k * step];
             for (unsigned a = k; a < N; a += 2 * half) {
@@ -156,9 +173,14 @@ static void spectrum(void)
             }
         }
     }
+    if (++fft_step < FFT_DONE) {
+        return false;
+    }
+    fft_step = 0;
     for (unsigned i = 0; i < N / 2; i++) {
         power[i] = (re[i] * re[i] + im[i] * im[i]) * power_scale;
     }
+    return true;
 }
 
 /* Whole numbers only: the board's printf() has no %f. */
@@ -259,6 +281,8 @@ static struct {
     float below;             /* recent loudest tone from 10 to 16 kHz */
     uint32_t steady_from_ms, steady_said_ms, last_ms;
     bool steady_said, active;
+    unsigned whine, whine_gone; /* a steady tone being looked past, and hops since it stopped */
+    float whine_power;
 } bc;
 
 static float three(unsigned i) { return power[i - 1] + power[i] + power[i + 1]; }
@@ -266,7 +290,14 @@ static float three(unsigned i) { return power[i - 1] + power[i] + power[i + 1]; 
 static int find_tone(void)
 {
     float sorted[BAND];
-    unsigned best = LO;
+    unsigned best = 0;
+    /* Look past a whine for as long as it lasts, or it would hide a beacon. */
+    if (bc.whine != 0) {
+        bc.whine_gone = three(bc.whine) < bc.whine_power * 0.03f ? bc.whine_gone + 1u : 0;
+        if (bc.whine_gone * HOP_MS > 1000.0f) {
+            bc.whine = 0;
+        }
+    }
     for (unsigned i = LO; i <= HI; i++) {
         float p = power[i];
         unsigned k = i - LO;
@@ -274,7 +305,7 @@ static int find_tone(void)
             sorted[k] = sorted[k - 1];
         }
         sorted[k] = p;
-        if (p > power[best]) {
+        if ((bc.whine == 0 || abs((int)i - (int)bc.whine) > 4) && (best == 0 || p > power[best])) {
             best = i;
         }
     }
@@ -329,6 +360,11 @@ static void beacon(uint32_t now)
         bc.pitch_db = st.tone_db;
         bc.silent = 0;
         bc.dropped = false;
+        if (now - bc.steady_from_ms >= STEADY_MS) {
+            bc.whine = (unsigned)bc.cand;
+            bc.whine_power = three(bc.whine);
+            bc.whine_gone = 0;
+        }
         if (now - bc.steady_from_ms >= STEADY_MS && (!bc.steady_said || now - bc.steady_said_ms >= STEADY_EVERY_MS)) {
             bc.steady_said = true;
             bc.steady_said_ms = now;
@@ -369,7 +405,7 @@ static void forget(void) /* what was heard, and all that was learned from it */
     memset(re, 0, sizeof re);
     memset(im, 0, sizeof im);
     memset(power, 0, sizeof power);
-    hist_at = in_group = ring_at = fresh = 0;
+    hist_at = in_group = ring_at = fresh = fft_step = 0;
     stale = N / HOP + 1u;
 }
 
@@ -377,8 +413,9 @@ static void apply(void)
 {
     bool want = st.tripwire || st.beacon || metering;
     if (want && !st.live) {
-        tables();
         forget();
+        st.slowest_us = st.load_pct = load_us = 0;
+        load_ms = deck_port_millis();
         memset(&trip, 0, sizeof trip);
         memset(&bc, 0, sizeof bc);
         live_ms = deck_port_millis();
@@ -452,34 +489,59 @@ static void meter(uint32_t now)
     }
 }
 
+/* One step of whatever is next; false if there is nothing to do. */
+static bool work(void)
+{
+    static uint8_t buf[CHUNK];
+    if (tables()) {
+        return true;
+    }
+    if (fft_step != 0) {
+        if (spectrum()) {
+            uint32_t now = deck_port_millis();
+            tripwire(now);
+            beacon(now);
+        }
+        return true;
+    }
+    size_t want = sizeof buf, left = (HOP - fresh) * DECIM - in_group; /* never past a spectrum's end */
+    size_t n = mic->read(buf, left < want ? left : want);
+    if (n == DECK_LISTEN_GAP) {
+        st.gaps++;
+        forget();
+        bc.run = 0;
+        return true;
+    }
+    for (size_t k = 0; k < n; k++) {
+        if (feed(buf[k])) {
+            fft_step = 1;
+        }
+    }
+    memset(buf, 0, n);
+    return n > 0;
+}
+
 void deck_listen_tick(void)
 {
-    static uint8_t buf[HOP * DECIM];
     if (!st.live) {
         return;
     }
-    for (int i = 0; i < MAX_HOPS_PER_TICK && st.live; i++) {
-        size_t n = mic->read(buf, sizeof buf);
-        if (n == DECK_LISTEN_GAP) {
-            st.gaps++;
-            forget();
-            bc.run = 0;
-            continue;
-        }
-        for (size_t k = 0; k < n; k++) {
-            if (feed(buf[k])) {
-                uint32_t now = deck_port_millis();
-                spectrum();
-                tripwire(now);
-                beacon(now);
-            }
-        }
-        if (n < sizeof buf) {
-            break;
-        }
+    uint32_t from = deck_port_micros(), us = 0;
+    for (int i = 0; i < MAX_STEPS && us < BUDGET_US && work(); i++) {
+        us = deck_port_micros() - from;
     }
-    memset(buf, 0, sizeof buf);
-    meter(deck_port_millis());
+    us = deck_port_micros() - from;
+    if (us > st.slowest_us && us < 1000000u) { /* the board's counter wraps every 17 s */
+        st.slowest_us = us;
+    }
+    uint32_t now = deck_port_millis();
+    load_us += us < 1000000u ? us : 0;
+    if (now - load_ms >= 1000u) {
+        st.load_pct = load_us / (10u * (now - load_ms));
+        load_us = 0;
+        load_ms = now;
+    }
+    meter(now);
 }
 
 const deck_listen_status_t *deck_listen_status(void) { return &st; }
@@ -497,8 +559,9 @@ static void print_status(void)
             deck_printf(" high tone %d Hz at %d dB\r\n", whole(st.tone_hz), whole(st.tone_db));
         }
     }
-    deck_printf(" trips %lu, K10 sounds ignored %lu, beacons %lu, gaps %lu\r\n", (unsigned long)st.trips,
-                (unsigned long)st.muted, (unsigned long)st.beacons, (unsigned long)st.gaps);
+    deck_printf(" trips %lu, K10 sounds ignored %lu, beacons %lu, gaps %lu, slowest step %lu us, load %lu%%\r\n", (unsigned long)st.trips,
+                (unsigned long)st.muted, (unsigned long)st.beacons, (unsigned long)st.gaps,
+                (unsigned long)st.slowest_us, (unsigned long)st.load_pct);
 }
 
 static void cmd_listen(int argc, char **argv)
