@@ -79,6 +79,9 @@ void deck_intent_init(void); /* registers the "do" shell command */
 /* Wall time. A board with its own source (internet, host OS) sets it as
  * authoritative; others take it from the deck link. tz is minutes east of UTC. */
 void deck_time_set(uint32_t unix_s, int16_t tz_offset_min, bool authoritative);
+/* From the board's own internet source, which knows no time zone: authoritative,
+ * and keeps the zone already set or the first one the link peer tells us. */
+void deck_time_set_utc(uint32_t unix_s);
 bool deck_time_get(uint32_t *unix_s, int16_t *tz_offset_min); /* false if unknown */
 bool deck_time_authoritative(void);
 bool deck_time_format(char *buf, size_t len); /* "2026-12-26 11:49:00 UTC+7" */

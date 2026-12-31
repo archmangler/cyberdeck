@@ -10,20 +10,31 @@
 #include "deck.h"
 #include "deck_port.h"
 
-static bool known, authoritative;
+static bool known, authoritative, tz_known;
 static uint32_t base_unix, base_ms;
 static int16_t tz_min;
 
 void deck_time_set(uint32_t unix_s, int16_t tz_offset_min, bool is_authoritative)
 {
     if (authoritative && !is_authoritative) {
-        return; /* our own source wins over a peer's */
+        if (!tz_known) { /* our own source wins over a peer's, but has no zone */
+            tz_min = tz_offset_min;
+            tz_known = true;
+        }
+        return;
     }
     base_unix = unix_s;
     base_ms = deck_port_millis();
     tz_min = tz_offset_min;
-    known = true;
+    known = tz_known = true;
     authoritative = is_authoritative;
+}
+
+void deck_time_set_utc(uint32_t unix_s)
+{
+    bool had = tz_known;
+    deck_time_set(unix_s, had ? tz_min : 0, true);
+    tz_known = had;
 }
 
 bool deck_time_get(uint32_t *unix_s, int16_t *tz_offset_min)

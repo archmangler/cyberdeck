@@ -4,6 +4,7 @@
 #include "main.h"
 
 #include "deck.h"
+#include "h573_eth.h"
 
 static void SystemClock_Config(void);
 static void ICache_Init(void);
@@ -12,6 +13,7 @@ int main(void)
 {
     HAL_Init();
     SystemClock_Config();
+    h573_eth_read_id(); /* before the cache: the ID area cannot be read through it */
     ICache_Init();
     deck_port_init();
 

@@ -22,7 +22,8 @@ ports/host/               runs DeckOS in a macOS or Linux terminal (link over TC
 ports/h573i_dk/           STM32H573I-DK firmware (clock, BSP, UART console, LCD, link)
 ports/k10/                UNIHIKER K10 firmware (ESP-IDF; USB + telnet console, LCD, camera, mic, voice, Wi-Fi, link)
 tests/test_core.c         host unit tests for the core
-tools/fetch_vendor.sh     fetches the parts of ST's STM32CubeH5 the firmware needs
+net/                      outside network on lwIP: DHCP, DNS, internet time, ping
+tools/fetch_vendor.sh     fetches lwIP and the parts of ST's STM32CubeH5 the firmware needs
 ```
 
 ## How it works
@@ -51,6 +52,7 @@ the display (LVGL) and Ethernet services.
 
 ```
 make test      # unit tests
+make test-net  # network code against a fake network (run tools/fetch_vendor.sh first)
 make run       # DeckOS in your terminal; type 'help', 'btn', 'btn long', 'run ledlab'
 ```
 
@@ -115,6 +117,26 @@ The `screen` command controls it:
 
 To change the default orientation, edit `orientation` in
 `ports/h573i_dk/Src/h573_screen.c`.
+
+### The H573I-DK's Ethernet port
+
+The H573I-DK is meant to be the deck's only door to outside networks. Plug a
+cable into CN8 and it gets an address by DHCP, then the internet time.
+
+```
+net                  state, address, router, blocked packets
+net off | on         ignore the cable, or use it (on after every reset)
+net lookup <name>    the address of a name
+net sync             ask for the internet time now
+ping <host> [count]
+```
+
+Nothing listens on the network. Only answers to the board's own requests get
+in; everything else sent to it, pings included, is dropped without a reply,
+counted by `net` and logged as `NET blocked ...` (one line a minute at most).
+There is no IPv6, TCP or forwarding in the build. Internet time (SNTP) is not
+authenticated: an answer must match our request, and a jump of more than 10 s
+is logged as a warning. The time zone comes from the linked K10.
 
 ## UNIHIKER K10
 
