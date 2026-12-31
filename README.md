@@ -183,8 +183,9 @@ console works too.
 This is sleep, not a power cut: LEDs wired to the supply stay on. Hold A or B
 for a second to wake the K10, press the blue button to wake the H573I-DK, or
 reset either. Waking is a restart: settings and the link key stay, photos and
-logs in memory are lost, detectors are off. The K10's USB port does not answer
-while it sleeps, though a computer may still list it: wake it before flashing. With the K10 asleep, the H573I-DK's detectors still log, but nobody
+logs in memory are lost, detectors are off. The K10 unplugs itself
+from USB while it sleeps, so its port disappears until it wakes.
+With the K10 asleep, the H573I-DK's detectors still log, but nobody
 says "Warning." or takes a photo.
 
 ## UNIHIKER K10

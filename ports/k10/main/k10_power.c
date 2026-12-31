@@ -3,13 +3,14 @@
  * the I2C expander and cannot wake the chip, so it looks at them twice a
  * second. That is light sleep: a deep sleep would have to boot each time.
  *
- * USB does not answer while asleep. Reset also wakes the board. */
+ * USB is unplugged while asleep. Reset also wakes the board. */
 #include "driver/gpio.h"
 #include "esp_attr.h"
 #include "esp_sleep.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "soc/usb_serial_jtag_struct.h"
 
 #include "deck.h"
 #include "deck_port.h"
@@ -21,6 +22,14 @@
 #define LOOK_US 500000u
 
 static RTC_NOINIT_ATTR uint32_t mark; /* survives a restart, means nothing after a power-up */
+
+/* Unplug from the computer, or plug in again. Without this it does not notice
+ * the sleep, and the port stays dead after waking until the cable is pulled. */
+static void usb_plugged(bool on)
+{
+    USB_SERIAL_JTAG.conf0.dp_pullup = on;
+    USB_SERIAL_JTAG.conf0.pad_pull_override = !on;
+}
 
 static bool key_held(void)
 {
@@ -42,12 +51,14 @@ bool k10_power_boot(void)
     while (key_held()) { /* let go first */
         vTaskDelay(pdMS_TO_TICKS(20));
     }
+    usb_plugged(false);
     esp_sleep_enable_timer_wakeup(LOOK_US);
     for (;;) {
         esp_light_sleep_start();
         if (key_held()) {
             vTaskDelay(pdMS_TO_TICKS(40));
             if (key_held()) {
+                usb_plugged(true);
                 mark = WOKE;
                 esp_restart();
             }
